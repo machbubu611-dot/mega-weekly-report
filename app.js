@@ -4,6 +4,13 @@ const BRANCHES = ['台北仁愛', '桃園中正', '新竹光明', '台中向上'
 const CATS = ['整形手術類(48%)', '微整針劑類(48%)', '電波音波類(61%)', '針劑類(預防醫學)(70%)', '科技減脂類(62%)', '雷射光療類(67%)', '水光類(含YPRP)(73%)', '美容 SPA類(90%)', '產品類(87%)'];
 const YEARS = [2025, 2026, 2027];
 const NUM = '一二三四五';
+/* 公休日預設值（除夕～初四）；管理區一旦儲存過，就以資料庫內容為準。週日固定公休 */
+const HOLIDAYS = [
+  { from: '2025-01-28', to: '2025-02-01', note: '農曆春節（除夕～初四）' },
+  { from: '2026-02-16', to: '2026-02-20', note: '農曆春節（除夕～初四）' },
+  { from: '2027-02-05', to: '2027-02-09', note: '農曆春節（除夕～初四）' }
+];
+let holidays = HOLIDAYS;
 const store = window.makeStore();
 let user = null, view = 'edit', P = false;
 let cfg = {}, daily = {}, S = {}, IMG = {}, prevS = {};
@@ -21,6 +28,18 @@ const div = (a, b) => b ? a / b : null;
 const f = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
 const pc = v => v == null ? '—' : Math.round(v * 100) + '%';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* 數字欄位固定千分位；不是純數字的內容原樣保留 */
+const comma = v => {
+  const m = String(v ?? '').replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).replace(/[,，\s]/g, '').match(/^(-?)(\d*)(\.\d*)?$/);
+  return m ? m[1] + m[2].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (m[3] || '') : String(v ?? '');
+};
+function liveComma(el) {
+  const next = comma(el.value); if (next === el.value) return;
+  const before = el.value.slice(0, el.selectionStart).replace(/[,，\s]/g, '').length;
+  el.value = next;
+  let p = 0; for (let c = 0; p < next.length && c < before; p++) if (next[p] !== ',') c++;
+  el.setSelectionRange(p, p);
+}
 const pad = x => String(x).padStart(2, '0');
 const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const slash = d => iso(d).replace(/-/g, '/');
@@ -55,7 +74,7 @@ const localTarget = () => has(cfg.local) ? num(cfg.local) : 45;
 
 /* ---------- 版面元件 ---------- */
 const I = (k, span) => { const s = span ? ` colspan="${span}"` : '';
-  if (!P) return `<td${s}><input placeholder=" " data-k="${k}" value="${esc(S[k])}" inputmode="numeric"></td>`;
+  if (!P) return `<td${s}><input placeholder=" " data-k="${k}" value="${esc(comma(S[k]))}" inputmode="numeric"></td>`;
   return `<td${s}>${!has(S[k]) ? '' : /^-?[\d,]+(\.\d+)?$/.test(String(S[k]).trim()) ? f(n(k)) : esc(S[k])}</td>`; };
 const T = (k, span, cls) => { const s = span ? ` colspan="${span}"` : '';
   return P ? `<td class="txt"${s}>${esc(S[k])}</td>` : `<td${s}><textarea placeholder=" " data-k="${k}" rows="1">${esc(S[k])}</textarea></td>`; };
@@ -63,23 +82,29 @@ const A = (v, cls, attr) => `<td class="auto ${cls || ''}" ${attr || ''}>${v}</t
 const gap = v => v == null ? A('—') : A(v > 0 ? f(v) : v < 0 ? '超標 ' + f(-v) : '0', v > 0 ? 'red' : 'green');
 const cg = w => w ? '<colgroup>' + w.map(x => `<col style="width:${x}%">`).join('') + '</colgroup>' : '';
 const tb = (w, body) => `<div class="wrap"><table>${cg(w)}<tbody>${body}</tbody></table></div>`;
+/* 倒數營業天數：週會日（含）起到該月月底，扣掉週日與公休日 */
+function openDays() {
+  const { meet, y, m } = dates(), first = new Date(y, m - 1, 1), end = new Date(y, m, 0);
+  let c = 0;
+  for (let d = meet > first ? meet : first; d <= end; d = add(d, 1)) { const k = iso(d); if (d.getDay() && !holidays.some(h => k >= h.from && k <= h.to)) c++; }
+  return { c, over: meet > end };
+}
 const H = a => '<tr>' + a.map(x => `<th>${x}</th>`).join('') + '</tr>';
 const warn = (t, ok) => P ? '' : `<p class="${ok ? 'green' : 'red'}">${ok ? '✓' : '⚠'} ${t}</p>`;
 
 /* ---------- 一、年度 ---------- */
 function sec1() {
   const d = dates(), { y, m } = d;
-  const closed = months(y, 1, m - 1), acc = closed.s + n('ma');
+  const filled = has(S.ya), acc = filled ? n('ya') : null;
   const target = yearTarget(cfg, y);
-  const g = target == null ? null : target - acc, left = 13 - m;
+  const g = target == null || !filled ? null : target - acc, left = dates().meet.getFullYear() > y ? 0 : 12 - dates().meet.getMonth();   // 以週會日所在月份起算
   const prev = months(y - 1, 1, m);
   const same = !prev.miss.length ? prev.s : (m === 12 && has(annual(y - 1).total) ? num(annual(y - 1).total) : null);
   const full = months(y - 1, 1, 12);
   const total = has(annual(y - 1).total) ? num(annual(y - 1).total) : (!full.miss.length ? full.s : null);
-  const grow = same && has(S.ma) ? acc / same - 1 : null;
+  const grow = same && filled ? acc / same - 1 : null;
   let h = `<h2>一、年度達成狀況（${y}年）</h2>` + tb(null, H(['年度目標', '年度累計業績', '年度缺口', '年度達成％', '年度同期成長', '剩下幾個月', '月均值目標', `${y - 1}年度總業績`]) +
-    `<tr>${A(target == null ? '未設定' : f(target))}${A(f(acc))}${gap(g)}${A(pc(target ? acc / target : null))}${A(pc(grow), grow < 0 ? 'red' : 'green')}${A(left)}${A(g == null ? '—' : f(Math.max(g, 0) / left))}${A(total == null ? '未填' : f(total))}</tr>`);
-  if (closed.miss.length) h += warn(`${y}年 ${closed.miss.join('、')} 月沒有業績資料，年度累計尚未完整（請管理者在管理區上傳或填寫）`);
+    `<tr>${A(target == null ? '未設定' : f(target))}${I('ya')}${gap(g)}${A(pc(target && filled ? acc / target : null))}${A(pc(grow), grow < 0 ? 'red' : 'green')}${A(left)}${A(g == null || !left ? '—' : f(Math.max(g, 0) / left))}${A(total == null ? '未填' : f(total))}</tr>`);
   return h;
 }
 
@@ -87,10 +112,10 @@ function sec1() {
 function sec2() {
   const { y, m } = dates(), t = catTargets(y, m), mt = t ? t.reduce((a, b) => a + b, 0) : null;
   const a = n('ma'), g = mt == null ? null : mt - a, same = actual(y - 1, m);
-  const cmp = same != null && has(S.ma);
+  const cmp = same != null && has(S.ma), od = openDays();
   let h = `<h2>二、本月目標進度（${y}年${m}月 整月數字）</h2><h3>1. 本月進度</h3>` + tb(null,
     H(['本月目標', '本月業績累計', '本月目標缺口', '倒數營業天數', '每日進度', '本月同期業績', '本月同期成長％', '本月同期差額']) +
-    `<tr>${A(mt == null ? '未設定' : f(mt))}${I('ma')}${gap(g)}${I('days')}${A(g != null && n('days') ? f(Math.max(g, 0) / n('days')) : '—')}${A(same == null ? '—' : f(same))}` +
+    `<tr>${A(mt == null ? '未設定' : f(mt))}${I('ma')}${gap(g)}${A(od.over ? '0<span class="cap">本月已結束</span>' : od.c)}${A(g != null && od.c ? f(Math.max(g, 0) / od.c) : '—')}${A(same == null ? '—' : f(same))}` +
     `${A(cmp && same ? pc(a / same - 1) : '—', cmp && a < same ? 'red' : 'green')}${A(cmp ? f(a - same) : '—', cmp && a < same ? 'red' : 'green')}</tr>`);
   const tot = CATS.reduce((s, _, i) => s + n('c' + i), 0);
   const part = (from, to, fn) => { let s = 0; for (let i = from; i <= to; i++) s += fn(i); return s; };
@@ -149,10 +174,10 @@ function kpi() {
 }
 function follow() {
   const st = n('p1') + n('p2') - n('p3'), loc = [1, 2, 3, 4, 5].reduce((s, i) => s + n('l' + i), 0);
-  return '<h3>4. 重點進客跟進分析</h3>' + tb([17, 12, 12, 13, 13, 11, 11, 11], H(['分析行銷部導客資源', '累積未成交人數', '上週未成交人數', '上週追回成交人數', '目前累積未成交人數', '全店待收狀況', '已付訂待收人數', '待收尾款']) +
-    `<tr><th>上週</th>${I('p1')}${I('p2')}${I('p3')}${A(f(st))}<th></th>${I('p4')}${I('p5')}</tr>`) + '<div style="height:6px"></div>' +
+  return '<h3>4. 重點進客跟進分析</h3>' + tb([17, 12, 12, 13, 13, 11, 11, 11], `<tr>${['分析行銷部導客資源', '累積未成交人數', '上週未成交人數', '上週追回成交人數', '目前累積未成交人數'].map(x => `<th>${x}</th>`).join('')}<th rowspan="2">全店已收訂<br>待收狀況</th><th>已付訂待收人數</th><th>待收尾款</th></tr>` +
+    `<tr><th>本月</th>${I('p1')}${I('p2')}${I('p3')}${A(f(st))}${I('p4')}${I('p5')}</tr>`) + '<div style="height:6px"></div>' +
     tb(null, H(['在地化進客掌握', '客介客', 'MG同仁介', '店內大使／大使介', '商圈異業結盟', '在地里鄰社群', '總達成', '目標', '達成率']) +
-    `<tr><th>上週</th>${[1, 2, 3, 4, 5].map(i => I('l' + i)).join('')}${A(f(loc))}${A(localTarget())}${A(pc(div(loc, localTarget())))}</tr>`);
+    `<tr><th>本月</th>${[1, 2, 3, 4, 5].map(i => I('l' + i)).join('')}${A(f(loc))}${A(localTarget())}${A(pc(div(loc, localTarget())))}</tr>`);
 }
 const RES = () => ({ title: '5. 呼應上週執行策略成果說明', w: [18, 46, 36], head: [H(['', '執行成果', '可複製或需調整方向'])],
   rows: [1, 2, 3, 4, 5].map(i => `<tr><th>策略${NUM[i - 1]}執行狀況${!P && has(prevS['s' + i]) ? `<div class="prev">上週計畫：${esc(prevS['s' + i])}</div>` : ''}</th>${T('r' + i)}${T('a' + i)}</tr>`) });
@@ -163,22 +188,23 @@ function plan1() {
   return `<h2>四、本週工作目標計畫（${dates().next}）</h2><h3>1. 本週進度績效預估</h3>` + tb(null, H(['本週目標', '本週待收', '本週預估', '本週總業績', '本週缺口']) + `<tr>${I('wa')}${I('wb')}${I('wc')}${A(f(tot))}${gap(n('wa') - tot)}</tr>`);
 }
 const PLAN = () => ({ title: '3. 本週策略執行計畫', w: [11, 48, 11, 11, 19],
-  head: [H(['策略（新主軸／延用）', '相關執行內容：呼應銷售類別、點值、成交率、客單價，如何做？', '負責稽核人', '預估業績', '對應本月哪個OGSM'])],
+  head: [H(['策略（新主軸／延用）', '相關執行內容：呼應銷售類別、點值、成交率、客單價，如何做？', '負責稽核人', '預估業績', '對應本月哪個OGSM' + (P ? '' : '<br><button type="button" class="small" id="ogsmBtn">查看月會資料</button>')])],
   rows: [1, 2, 3, 4, 5].map(i => `<tr><th>策略${NUM[i - 1]}</th>${T('s' + i)}${T('w' + i)}${I('e' + i)}${T('g' + i)}</tr>`) });
 
 /* 茶會：t{場次}_{欄} 1主題 2日期 3TA 4地點 5新客數 6業績 7進度 8負責人 9結案檢討 */
-const teaCount = () => Math.max(1, num(S.teaN) || 4);
+const teaFilled = r => [1, 2, 3, 4, 5, 6, 7, 8, 9].some(c => has(S[`t${r}_${c}`]));
+/* 預設兩場；按＋新增，已填過的場次一定顯示 */
+const teaCount = () => Math.max(num(S.teaN) || 2, ...Object.keys(S).map(k => +(k.match(/^t(\d+)_\d$/) || [])[1] || 0).filter(teaFilled));
 function TEA() {
   let ids = Array.from({ length: teaCount() }, (_, i) => i + 1);
-  const used = ids.filter(r => [1, 2, 3, 4, 5, 6, 7, 8, 9].some(c => has(S[`t${r}_${c}`])));
-  ids = used.length ? used : [1];
+  ids = ids.filter(teaFilled);
   return { title: '4. 本月茶會執行進度', w: [6, 20, 11, 17, 14, 9, 12, 11],
     head: [H(['場次', '茶會主題', '日期', 'TA／異業／大使／DC', '地點（院內／場外）', '目標<br>新客數', '目標<br>業績', '負責人'])],
-    rows: ids.map((r, i) => `<tr><th rowspan="2">${i + 1}</th>${[1, 2, 3, 4].map(c => T(`t${r}_${c}`)).join('')}${I(`t${r}_5`)}${I(`t${r}_6`)}${T(`t${r}_8`)}</tr>` +
+    rows: !ids.length ? ['<tr><td colspan="8">本月未填寫茶會</td></tr>'] : ids.map((r, i) => `<tr><th rowspan="2">${i + 1}</th>${[1, 2, 3, 4].map(c => T(`t${r}_${c}`)).join('')}${I(`t${r}_5`)}${I(`t${r}_6`)}${T(`t${r}_8`)}</tr>` +
       `<tr><th>目前進度</th>${T(`t${r}_7`, 2)}<th>結案檢討</th>${T(`t${r}_9`, 3)}</tr>`) };
 }
 function teaEdit() {
-  const fld = (r, c, label, cls) => `<label class="${cls || ''}">${label}${c === 5 || c === 6 ? `<input placeholder=" " data-k="t${r}_${c}" value="${esc(S[`t${r}_${c}`])}" inputmode="numeric">` : `<textarea placeholder=" " data-k="t${r}_${c}" rows="1">${esc(S[`t${r}_${c}`])}</textarea>`}</label>`;
+  const fld = (r, c, label, cls) => `<label class="${cls || ''}">${label}${c === 5 || c === 6 ? `<input placeholder=" " data-k="t${r}_${c}" value="${esc(comma(S[`t${r}_${c}`]))}" inputmode="numeric">` : `<textarea placeholder=" " data-k="t${r}_${c}" rows="1">${esc(S[`t${r}_${c}`])}</textarea>`}</label>`;
   return '<h3>4. 本月茶會執行進度</h3>' + Array.from({ length: teaCount() }, (_, i) => i + 1).map(r =>
     `<div class="ev"><div class="g">${fld(r, 1, `第 ${r} 場　茶會主題`, 'w2')}${fld(r, 2, '日期')}${fld(r, 8, '負責人')}${fld(r, 3, 'TA／異業／大使／DC')}${fld(r, 4, '地點（院內／場外）')}${fld(r, 5, '目標新客數')}${fld(r, 6, '目標業績')}${fld(r, 7, '目前進度', 'w2')}${fld(r, 9, '結案檢討', 'w2')}</div></div>`).join('') +
     '<button type="button" id="addTea" class="small">＋ 新增一場茶會</button> <span class="muted">沒填的場次不會印在 PDF</span>';
@@ -285,11 +311,13 @@ async function load() {
   unwatch(); rid = ''; pending = {};
   status('讀取中…');
   const d = dates(meet), prevId = `${branch}_${iso(add(d.meet, -7))}`;
-  const [c, a, b, rep, prev, i1, i2] = await Promise.all([
+  const [c, a, b, rep, prev, i1, i2, hol] = await Promise.all([
     store.get('branches/' + branch), store.get(`daily/${branch}_${d.y - 1}`), store.get(`daily/${branch}_${d.y}`),
     store.get('reports/' + id), store.get('reports/' + prevId),
-    store.get(`reports/${id}/images/last`), store.get(`reports/${id}/images/next`)]);
+    store.get(`reports/${id}/images/last`), store.get(`reports/${id}/images/next`),
+    store.get('settings/holidays').catch(() => null)]);
   if (my !== seq) return;
+  holidays = (hol && hol.list) || HOLIDAYS;
   cfg = c || {}; daily = { [d.y - 1]: a, [d.y]: b };
   S = (rep && rep.S) || {}; prevS = (prev && prev.S) || {}; IMG = { last: i1 && i1.data, next: i2 && i2.data };
   fresh = !rep;
@@ -335,8 +363,39 @@ function compress(file) {
   });
 }
 
+/* ---------- 月會資料燈箱（不重畫填寫頁，關閉後接著填） ---------- */
+async function openMeeting(year, month) {
+  const index = ((await store.get('settings/materials')) || {}).list || {};
+  const box = document.createElement('div'); box.id = 'lb';
+  box.innerHTML = `<div class="lbox" role="dialog" aria-modal="true" aria-label="月會資料"><div class="lbar"><b>月會資料</b>
+    <select aria-label="年度">${YEARS.map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select>
+    <select aria-label="月份"></select><span class="muted"></span><button type="button">✕ 關閉</button></div><div class="lpages"></div></div>`;
+  const [ys, ms] = box.querySelectorAll('select'), info = box.querySelector('.muted'), pages = box.querySelector('.lpages');
+  let turn = 0;
+  const fill = m => ms.innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}" ${m === i + 1 ? 'selected' : ''}>${i + 1}月${index[`${ys.value}-${pad(i + 1)}`] ? '' : '（未上傳）'}</option>`).join('');
+  const draw = async () => {
+    const my = ++turn, ym = `${ys.value}-${pad(ms.value)}`, it = index[ym];
+    info.textContent = it ? `${it.name}（${it.n} 頁）` : '';
+    pages.innerHTML = `<p class="muted">${it ? '讀取中…' : '這個月份還沒有上傳月會資料。'}</p>`; pages.scrollTop = 0;
+    if (!it) return;
+    const all = await Promise.all(Array.from({ length: it.n }, (_, i) => store.get(`settings/mm-${ym}-${it.at}-p${i}`)));
+    if (my === turn) pages.innerHTML = all.map((p, i) => p ? `<img src="${p.data}" alt="第 ${i + 1} 頁">` : `<p class="red">第 ${i + 1} 頁讀取失敗</p>`).join('');
+  };
+  const close = () => { box.remove(); document.body.style.overflow = ''; removeEventListener('keydown', esckey); };
+  const esckey = e => { if (e.key === 'Escape') close(); };
+  ys.onchange = () => { fill(+ms.value); draw().catch(fail); };
+  ms.onchange = () => draw().catch(fail);
+  box.querySelector('button').onclick = close;
+  box.onclick = e => { if (e.target === box) close(); };
+  addEventListener('keydown', esckey);
+  fill(month); document.body.appendChild(box); document.body.style.overflow = 'hidden';
+  box.querySelector('button').focus();
+  await draw();
+}
+
 /* ---------- 事件 ---------- */
-$('#edit').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; if (e.target.tagName === 'TEXTAREA') grow(e.target); change(k, e.target.value); });
+$('#edit').addEventListener('compositionend', e => { if (e.target.inputMode === 'numeric') { liveComma(e.target); change(e.target.dataset.k, e.target.value); } });
+$('#edit').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; if (e.target.inputMode === 'numeric' && !e.isComposing) liveComma(e.target); if (e.target.tagName === 'TEXTAREA') grow(e.target); change(k, e.target.value); });
 $('#edit').addEventListener('change', async e => {
   const k = e.target.dataset.img;
   if (!k) { setTimeout(rerender, 0); return; }
@@ -349,6 +408,7 @@ $('#edit').addEventListener('change', async e => {
     status('圖片已上傳');
   } catch (err) { fail(err); }
 });
+$('#edit').addEventListener('click', e => { if (e.target.id === 'ogsmBtn') { const d = dates().meet; openMeeting(d.getFullYear(), d.getMonth() + 1).catch(fail); } });
 $('#edit').addEventListener('click', e => { if (e.target.id === 'addTea') { change('teaN', String(teaCount() + 1)); rerender(); } });
 ['dragover', 'drop'].forEach(t => $('#edit').addEventListener(t, e => {
   const l = e.target.closest('.drop'); if (!l) return; e.preventDefault();
@@ -366,7 +426,7 @@ $('#logout').onclick = async () => { await flush(); await store.logout(); locati
 $('#googleBtn').onclick = async () => { status(''); try { await store.login(); } catch (err) { fail(err); } };
 addEventListener('beforeunload', e => { if (Object.keys(pending).length) { flush(); e.preventDefault(); e.returnValue = ''; } });
 
-window.App = { BRANCHES, CATS, YEARS, store, status, fail, esc, num, has, f, pad, yearTarget, get user() { return user; } };
+window.App = { comma, liveComma, compress, openMeeting, BRANCHES, CATS, YEARS, HOLIDAYS, store, status, fail, esc, num, has, f, pad, yearTarget, get user() { return user; } };
 
 /* ---------- 啟動 ---------- */
 (async () => {

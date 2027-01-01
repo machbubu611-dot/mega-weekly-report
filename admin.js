@@ -1,18 +1,19 @@
 /* 管理區：帳號權限、目標與年度業績、每日業績匯入 */
 window.Admin = (function () {
-  const { BRANCHES, CATS, YEARS, store, status, fail, esc, num, has, f, pad, yearTarget } = window.App;
+  const { comma, liveComma, compress, openMeeting, BRANCHES, CATS, YEARS, HOLIDAYS, store, status, fail, esc, num, has, f, pad, yearTarget } = window.App;
   const root = document.querySelector('#admin');
   let tab = 'view', sel = { branch: BRANCHES[0], year: 2027 }, ov = { year: 2027, month: 0 };
   const opt = (list, cur) => list.map(x => `<option ${String(x) === String(cur) ? 'selected' : ''}>${esc(x)}</option>`).join('');
   const val = v => has(v) ? esc(num(v).toLocaleString('en-US')) : '';
+  root.addEventListener('input', e => { if (e.target.inputMode === 'numeric' && !e.isComposing) liveComma(e.target); });
   const clean = v => String(v).trim() === '' ? '' : num(v);
 
   root.addEventListener('click', e => { const t = e.target.dataset.tab; if (t) { tab = t; render().catch(fail); } });
 
   async function render() {
-    const tabs = [['view', '目標總覽'], ['goal', '目標與年度業績'], ['data', '資料匯入'], ['acc', '帳號權限']];
+    const tabs = [['view', '目標總覽'], ['goal', '目標與年度業績'], ['data', '資料匯入'], ['off', '公休日'], ['mm', '月會資料'], ['acc', '帳號權限']];
     root.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="pane"></div>`;
-    await ({ view: overview, acc, goal, data })[tab](root.querySelector('#pane'));
+    await ({ view: overview, acc, goal, data, off, mm })[tab](root.querySelector('#pane'));
   }
 
   const readBranches = async () => { const all = {}; await Promise.all(BRANCHES.map(async b => all[b] = (await store.get('branches/' + b)) || {})); return all; };
@@ -44,7 +45,7 @@ window.Admin = (function () {
       <div class="card"><h2>認列總業績與其他設定</h2><div class="wrap"><table><tbody><tr><th>項目</th>${BRANCHES.map(b => `<th>${b}</th>`).join('')}</tr>
       <tr><th>2025 認列總業績</th>${BRANCHES.map(b => `<td>${yearly(b, 2025, 'total')}</td>`).join('')}</tr>
       <tr><th>2026 認列總業績</th>${BRANCHES.map(b => `<td>${yearly(b, 2026, 'total')}</td>`).join('')}</tr>
-      <tr><th>在地化進客週目標</th>${BRANCHES.map(b => `<td>${has(all[b].local) ? esc(all[b].local) : 45}</td>`).join('')}</tr></tbody></table></div></div>`;
+      <tr><th>在地化進客月目標</th>${BRANCHES.map(b => `<td>${has(all[b].local) ? esc(all[b].local) : 45}</td>`).join('')}</tr></tbody></table></div></div>`;
     p.querySelector('#oy').onchange = e => { ov.year = +e.target.value; render(); };
     p.querySelector('#om').onchange = e => { ov.month = +e.target.value; render(); };
   }
@@ -80,6 +81,97 @@ window.Admin = (function () {
     doc.months = { ...(doc.months || {}), ...months };
     if (info) doc.budgetImport = { ...(doc.budgetImport || {}), [info.year]: { file: info.file, at: info.at } };
     await store.set('branches/' + branch, doc);
+  }
+
+  /* 公休日：週日固定公休，另加除夕～初四與指定日期；六院共用 */
+  async function off(p) {
+    const list = [...(((await store.get('settings/holidays')) || {}).list || HOLIDAYS)].sort((a, b) => a.from.localeCompare(b.from));
+    const day = s => `${s.replace(/-/g, '/')}（${'日一二三四五六'[new Date(s + 'T00:00').getDay()]}）`;
+    p.innerHTML = `<div class="card"><h2>公休日設定（六院共用）</h2>
+      <p class="muted">週日固定公休，不用另外加。週報的「倒數營業天數」＝週會日起到月底的週一至週六，扣掉下列日期。</p>
+      <form id="addOff" class="row">
+        <label>開始日期<input type="date" name="from" required></label>
+        <label>結束日期（只有一天可不填）<input type="date" name="to"></label>
+        <label>說明<input name="note" placeholder="例：中秋節公休"></label>
+        <button class="primary">加入公休日</button>
+      </form>
+      <div class="wrap"><table id="offList"><tbody><tr><th>日期</th><th>說明</th><th>操作</th></tr>
+      ${list.map((h, i) => `<tr><td>${day(h.from)}${h.to !== h.from ? ' ～ ' + day(h.to) : ''}</td><td>${esc(h.note)}</td><td><button class="small" data-off="${i}">移除</button></td></tr>`).join('') || '<tr><td colspan="3">目前只有週日公休</td></tr>'}
+      </tbody></table></div></div>`;
+    const save = async (next, msg) => { try { await store.set('settings/holidays', { list: next }); await render(); status(msg); } catch (err) { fail(err); } };
+    const form = p.querySelector('#addOff');
+    form.onsubmit = e => {
+      e.preventDefault();
+      const from = form.elements.from.value, to = form.elements.to.value || from;
+      if (to < from) return status('結束日期不能早於開始日期', true);
+      save([...list, { from, to, note: form.elements.note.value.trim() }], '已加入公休日');
+    };
+    p.querySelectorAll('[data-off]').forEach(b => b.onclick = () => {
+      if (confirm('確定移除這筆公休日？')) save(list.filter((_, i) => i !== +b.dataset.off), '已移除');
+    });
+  }
+
+  /* 月會資料：PDF 逐頁轉圖、圖片直接壓縮，六院共用 */
+  let mmYear = 0;
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/';
+  async function pdfPages(file) {
+    if (!window.pdfjsLib) await new Promise((ok, no) => {
+      const s = document.createElement('script'); s.src = PDFJS + 'build/pdf.min.js'; s.onload = ok; s.onerror = () => no(new Error('PDF 元件載入失敗，請檢查網路後重試'));
+      document.head.appendChild(s);
+    });
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + 'build/pdf.worker.min.js';
+    const doc = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer(), cMapUrl: PDFJS + 'cmaps/', cMapPacked: true, standardFontDataUrl: PDFJS + 'standard_fonts/' }).promise;
+    const out = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      status(`轉換 PDF 第 ${i}/${doc.numPages} 頁…`);
+      const page = await doc.getPage(i), view = page.getViewport({ scale: 1600 / page.getViewport({ scale: 1 }).width });
+      const c = document.createElement('canvas'); c.width = view.width; c.height = view.height;
+      await page.render({ canvasContext: c.getContext('2d'), viewport: view }).promise;
+      out.push(await compress(await new Promise(ok => c.toBlob(ok, 'image/png'))));
+    }
+    return out;
+  }
+  const readIndex = async () => ((await store.get('settings/materials')) || {}).list || {};
+  const dropPages = async (ym, it) => { for (let i = 0; it && i < it.n; i++) await store.del(`settings/mm-${ym}-${it.at}-p${i}`); };
+  /* 先寫新頁、再換目錄、最後清舊頁：中途失敗時原本的資料不受影響 */
+  async function saveMaterial(ym, files) {
+    const pages = [];
+    for (const file of [...files].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant', { numeric: true }))) {
+      if (/\.pdf$/i.test(file.name)) pages.push(...await pdfPages(file));
+      else if (/^image\//.test(file.type)) pages.push(await compress(file));
+      else throw new Error(`「${file.name}」不支援，請另存成 PDF 或圖片再上傳`);
+    }
+    const at = Date.now();
+    for (let i = 0; i < pages.length; i++) { status(`上傳第 ${i + 1}/${pages.length} 頁…`); await store.set(`settings/mm-${ym}-${at}-p${i}`, { data: pages[i] }); }
+    const list = await readIndex(), old = list[ym];
+    list[ym] = { n: pages.length, at, name: files[0].name + (files.length > 1 ? ` 等 ${files.length} 個檔案` : '') };
+    await store.set('settings/materials', { list });
+    await dropPages(ym, old);
+    return pages.length;
+  }
+  async function mm(p) {
+    mmYear ||= new Date(document.querySelector('#meet').value + 'T00:00').getFullYear();
+    const list = await readIndex();
+    p.innerHTML = `<div class="card"><h2>月會資料（六院共用）</h2>
+      <p class="muted">每月可上傳 PDF 或圖片（可一次選多張）。PowerPoint 請先另存成 PDF。重新上傳會取代該月原有內容。主管在週報按「查看月會資料」即可閱讀。</p>
+      <div class="row"><label>年度<select id="mmy">${opt(YEARS, mmYear)}</select></label></div>
+      <div class="wrap"><table id="mmList"><tbody><tr><th>月份</th><th>目前資料</th><th>上傳</th><th>操作</th></tr>
+      ${Array.from({ length: 12 }, (_, i) => { const ym = `${mmYear}-${pad(i + 1)}`, it = list[ym];
+        return `<tr><th>${i + 1}月</th><td>${it ? `✔ ${esc(it.name)}（${it.n} 頁）` : '<span class="muted">未上傳</span>'}</td><td><input type="file" data-up="${ym}" accept="application/pdf,image/*" multiple></td><td>${it ? `<button class="small" data-see="${i + 1}">預覽</button> <button class="small" data-del="${ym}">移除</button>` : ''}</td></tr>`; }).join('')}
+      </tbody></table></div></div>`;
+    p.querySelector('#mmy').onchange = e => { mmYear = +e.target.value; render().catch(fail); };
+    p.querySelectorAll('[data-see]').forEach(b => b.onclick = () => openMeeting(mmYear, +b.dataset.see).catch(fail));
+    p.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const ym = b.dataset.del; if (!confirm(`確定移除 ${ym} 的月會資料？`)) return;
+      try { const now = await readIndex(), old = now[ym]; delete now[ym]; await store.set('settings/materials', { list: now }); await dropPages(ym, old); await render(); status('已移除'); } catch (err) { fail(err); }
+    });
+    p.querySelectorAll('[data-up]').forEach(input => input.onchange = async () => {
+      const files = [...input.files], ym = input.dataset.up; if (!files.length) return;
+      if (list[ym] && !confirm(`${ym} 已有資料，要用新檔案取代嗎？`)) { input.value = ''; return; }
+      p.querySelectorAll('[data-up]').forEach(x => x.disabled = true);
+      try { const n = await saveMaterial(ym, files); await render(); status(`✔ ${ym} 月會資料已上傳（${n} 頁）`); }
+      catch (err) { await render(); fail(err); }
+    });
   }
 
   async function acc(p) {
@@ -127,17 +219,17 @@ window.Admin = (function () {
     await Promise.all(BRANCHES.map(async b => all[b] = (await store.get('branches/' + b)) || {}));
     const c = all[sel.branch], y = sel.year;
     const auto = (b, yr) => { const v = yearTarget({ months: all[b].months }, yr); return v == null ? null : v; };
-    const ann = BRANCHES.map(b => `<tr><th>${b}</th>${YEARS.map(yr => ['target', 'total'].map(k => k === 'target' && auto(b, yr) != null ? `<td class="auto" title="由每月目標加總">${f(auto(b, yr))}</td>` : `<td><input data-a="${b}|${yr}|${k}" value="${val(((all[b].annual || {})[yr] || {})[k])}"></td>`).join('')).join('')}</tr>`).join('');
+    const ann = BRANCHES.map(b => `<tr><th>${b}</th>${YEARS.map(yr => ['target', 'total'].map(k => k === 'target' && auto(b, yr) != null ? `<td class="auto" title="由每月目標加總">${f(auto(b, yr))}</td>` : `<td><input inputmode="numeric" data-a="${b}|${yr}|${k}" value="${val(((all[b].annual || {})[yr] || {})[k])}"></td>`).join('')).join('')}</tr>`).join('');
     const rows = Array.from({ length: 12 }, (_, i) => {
       const key = `${y}-${pad(i + 1)}`, m = (c.months || {})[key] || [];
-      return `<tr><th>${i + 1}月</th>${CATS.map((_, j) => `<td><input data-g="${i},${j}" value="${val(m[j])}"></td>`).join('')}<td class="auto" data-sum="${i}"></td><td><input data-g="${i},9" value="${val((c.actual || {})[key])}"></td></tr>`;
+      return `<tr><th>${i + 1}月</th>${CATS.map((_, j) => `<td><input inputmode="numeric" data-g="${i},${j}" value="${val(m[j])}"></td>`).join('')}<td class="auto" data-sum="${i}"></td><td><input inputmode="numeric" data-g="${i},9" value="${val((c.actual || {})[key])}"></td></tr>`;
     }).join('');
     p.innerHTML = `<div class="card"><h2>年度目標與最終認列業績（六院）</h2><p class="muted">12 個月目標都設定好的年度，年度目標自動加總（灰底）。</p>
       <div class="wrap"><table><tbody><tr><th rowspan="2">分院</th>${YEARS.map(yr => `<th colspan="2">${yr}</th>`).join('')}</tr><tr>${YEARS.map(() => '<th>年度目標</th><th>認列總業績</th>').join('')}</tr>${ann}</tbody></table></div>
       <p><button class="primary" id="saveA">儲存年度數字</button></p></div>
       <div class="card"><h2>每月銷售類別目標</h2>
       <div class="row"><label>分院<select id="gb">${opt(BRANCHES, sel.branch)}</select></label><label>年度<select id="gy">${opt(YEARS, y)}</select></label>
-      <label>在地化進客週目標<input id="gl" value="${has(c.local) ? esc(c.local) : 45}"></label></div>
+      <label>在地化進客月目標<input inputmode="numeric" id="gl" value="${has(c.local) ? esc(c.local) : 45}"></label></div>
       <p class="muted">可從 Excel 複製一整塊，點第一格貼上。「本月目標」＝九類合計。「當月認列實績」選填，空白就用每日業績加總。</p>
       <div class="wrap"><table style="min-width:1100px"><tbody><tr><th>月份</th>${CATS.map(x => `<th>${x}</th>`).join('')}<th>本月目標</th><th>當月認列實績</th></tr>${rows}</tbody></table></div>
       <p><button class="primary" id="saveM">儲存每月目標</button></p></div>`;
@@ -150,7 +242,7 @@ window.Admin = (function () {
       if (grid.length === 1 && grid[0].length === 1) return;
       e.preventDefault();
       const [i, j] = at.split(',').map(Number);
-      grid.forEach((r, di) => r.forEach((v, dj) => { const t = cell(i + di, j + dj); if (t) t.value = v.trim(); }));
+      grid.forEach((r, di) => r.forEach((v, dj) => { const t = cell(i + di, j + dj); if (t) t.value = comma(v.trim()); }));
       sums();
     };
     p.querySelector('#gb').onchange = e => { sel.branch = e.target.value; render(); };
