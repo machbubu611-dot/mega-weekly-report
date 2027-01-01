@@ -1,4 +1,4 @@
-/* 管理區：帳號密碼、目標與年度業績、每日業績匯入 */
+/* 管理區：帳號權限、目標與年度業績、每日業績匯入 */
 window.Admin = (function () {
   const { BRANCHES, CATS, YEARS, store, status, fail, esc, num, has, f, pad, yearTarget } = window.App;
   const root = document.querySelector('#admin');
@@ -10,7 +10,7 @@ window.Admin = (function () {
   root.addEventListener('click', e => { const t = e.target.dataset.tab; if (t) { tab = t; render().catch(fail); } });
 
   async function render() {
-    const tabs = [['view', '目標總覽'], ['goal', '目標與年度業績'], ['data', '資料匯入'], ['acc', '帳號密碼']];
+    const tabs = [['view', '目標總覽'], ['goal', '目標與年度業績'], ['data', '資料匯入'], ['acc', '帳號權限']];
     root.innerHTML = `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div id="pane"></div>`;
     await ({ view: overview, acc, goal, data })[tab](root.querySelector('#pane'));
   }
@@ -82,42 +82,42 @@ window.Admin = (function () {
   }
 
   async function acc(p) {
-    const users = (await store.list('users')).filter(u => u.role === 'branch').sort((a, b) => BRANCHES.indexOf(a.branch) - BRANCHES.indexOf(b.branch));
-    p.innerHTML = `<div class="card"><h2>分院帳號</h2>
+    const me = window.App.user.username, owner = store.owner;
+    const saved = (await store.list('access')).filter(u => u.id !== owner);
+    const of = u => { const own = u.branches || [u.branch]; return BRANCHES.filter(b => own.includes(b)); };
+    const rank = u => u.role === 'admin' ? -1 : BRANCHES.indexOf(of(u)[0]);
+    const users = [{ id: owner, role: 'admin', fixed: true }, ...saved.sort((a, b) => rank(a) - rank(b))];
+    p.innerHTML = `<div class="card"><h2>帳號權限</h2>
+      <p class="muted">對方用這個 Gmail 按「用 Google 登入」即可進入。主管理者預設全部權限；分院主管只能看、填勾選分院的週報（可複選）。</p>
       <form id="addAcc" class="row">
-        <label>分院<select name="branch">${opt(BRANCHES)}</select></label>
-        <label>主管姓名<input name="name" required></label>
-        <label>登入帳號<input name="username" required pattern="[^\\/\\s]{2,30}" title="2 到 30 字，不含空白和斜線"></label>
-        <label>密碼（至少 4 碼）<input name="password" required minlength="4"></label>
-        <button class="primary">新增帳號</button>
+        <label>身分<select name="role"><option value="branch">分院主管</option><option value="admin">主管理者（全部權限）</option></select></label>
+        <label>Gmail<input type="email" name="email" required placeholder="name@gmail.com"></label>
+        <fieldset class="checks"><legend>分院（可複選）</legend>${BRANCHES.map(b => `<label><input type="checkbox" name="branches" value="${b}">${b}</label>`).join('')}</fieldset>
+        <button class="primary">開通／更新</button>
       </form>
-      <div class="wrap"><table><tbody><tr><th>分院</th><th>姓名</th><th>帳號</th><th>操作</th></tr>
-      ${users.map(u => `<tr><td>${esc(u.branch)}</td><td>${esc(u.name)}</td><td>${esc(u.username)}</td><td><button class="small" data-reset="${u.id}">重設密碼</button> <button class="small" data-remove="${u.id}">停用</button></td></tr>`).join('') || '<tr><td colspan="4">尚未建立分院帳號</td></tr>'}
-      </tbody></table></div></div>
-      <div class="card"><h2>管理者密碼</h2><form id="chg" class="row">
-        <label>目前密碼<input type="password" name="old" required></label>
-        <label>新密碼（至少 4 碼，建議 8 碼以上）<input type="password" name="nw" required minlength="4"></label>
-        <button class="primary">變更</button></form></div>`;
-    p.querySelector('#addAcc').onsubmit = async e => {
-      e.preventDefault();
-      const d = Object.fromEntries(new FormData(e.target));
-      try { status('建立中…'); await store.createAccount(d); status('帳號已建立'); await render(); } catch (err) { fail(err); }
-    };
-    p.querySelector('#chg').onsubmit = async e => {
-      e.preventDefault();
-      const d = Object.fromEntries(new FormData(e.target));
-      try { await store.changePassword(d.old, d.nw); e.target.reset(); status('密碼已變更'); } catch (err) { fail(err); }
-    };
-    p.querySelectorAll('[data-reset]').forEach(b => b.onclick = async () => {
-      const u = users.find(x => x.id === b.dataset.reset), np = prompt(`${u.username} 的新密碼（至少 4 碼）`);
-      if (np === null) return;
-      if (np.length < 4) return status('密碼至少 4 碼', true);
-      try { await store.resetPassword(u, np); status('密碼已重設'); await render(); } catch (err) { fail(err); }
+      <div class="wrap"><table><tbody><tr><th>Gmail</th><th>身分</th><th>分院</th><th>操作</th></tr>
+      ${users.map(u => `<tr><td>${esc(u.id)}</td><td>${u.role === 'admin' ? '主管理者' : '分院主管'}</td><td>${u.role === 'admin' ? '全部分院' : esc(of(u).join('、'))}</td><td>${u.fixed ? '固定' : u.id === me ? '目前登入' : `<button class="small" data-edit="${esc(u.id)}">修改</button> <button class="small" data-remove="${esc(u.id)}">移除</button>`}</td></tr>`).join('')}
+      </tbody></table></div></div>`;
+    const form = p.querySelector('#addAcc');
+    form.role.onchange = () => { form.querySelector('.checks').disabled = form.role.value === 'admin'; };
+    p.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+      const u = users.find(x => x.id === b.dataset.edit);
+      form.email.value = u.id; form.role.value = u.role; form.role.onchange();
+      const own = u.role === 'admin' ? [] : of(u);
+      form.querySelectorAll('[name=branches]').forEach(c => c.checked = own.includes(c.value));
+      form.scrollIntoView({ block: 'center' });
     });
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const d = { role: form.role.value, branches: [...form.querySelectorAll('[name=branches]:checked')].map(c => c.value), email: form.email.value.trim().toLowerCase() };
+      if (d.email === owner || d.email === me) return status('這個帳號已是主管理者，不需修改', true);
+      if (d.role === 'branch' && !d.branches.length) return status('請至少勾選一間分院', true);
+      if (users.some(u => u.id === d.email) && !confirm(`${d.email} 已開通，要改成新的設定嗎？`)) return;
+      try { await store.saveAccount(d); await render(); status('已開通 ' + d.email); } catch (err) { fail(err); }
+    };
     p.querySelectorAll('[data-remove]').forEach(b => b.onclick = async () => {
-      const u = users.find(x => x.id === b.dataset.remove);
-      if (!confirm(`確定停用 ${u.username}？週報資料會保留。`)) return;
-      try { await store.removeAccount(u); await render(); } catch (err) { fail(err); }
+      if (!confirm(`確定移除 ${b.dataset.remove}？週報資料會保留。`)) return;
+      try { await store.removeAccount(b.dataset.remove); await render(); } catch (err) { fail(err); }
     });
   }
 

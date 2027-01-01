@@ -362,10 +362,7 @@ const switchReport = async () => {
 };
 $('#branch').onchange = $('#meet').onchange = switchReport;
 $('#logout').onclick = async () => { await flush(); await store.logout(); location.reload(); };
-$('#loginForm').onsubmit = async e => {
-  e.preventDefault(); status('登入中…');
-  try { await store.login($('#user').value.trim(), $('#pass').value); $('#pass').value = ''; status(''); } catch (err) { fail(err); }
-};
+$('#googleBtn').onclick = async () => { status(''); try { await store.login(); } catch (err) { fail(err); } };
 addEventListener('beforeunload', e => { if (Object.keys(pending).length) { flush(); e.preventDefault(); e.returnValue = ''; } });
 
 window.App = { BRANCHES, CATS, YEARS, store, status, fail, esc, num, has, f, pad, yearTarget, get user() { return user; } };
@@ -374,21 +371,24 @@ window.App = { BRANCHES, CATS, YEARS, store, status, fail, esc, num, has, f, pad
 (async () => {
   try {
     await store.init();
-    $('#loginHint').textContent = store.demo ? '單機試用模式：資料只存在這台瀏覽器。管理者帳號 admin，預設密碼 8888。' : '';
+    $('#loginHint').textContent = store.demo ? '單機試用模式：資料只存在這台瀏覽器。'
+      : /Line\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent) ? '目前在 App 內建瀏覽器，Google 不允許在這裡登入。請改用 Chrome 或 Safari 開啟本頁。' : '請使用已開通的 Gmail。';
     store.onUser(async u => {
       user = u;
       $('#login').hidden = !!u; $('#tools').hidden = !u;
       if (!u) { $('#edit').hidden = $('#print').hidden = $('#admin').hidden = true; return; }
       try {
-        const list = u.role === 'admin' ? BRANCHES : [u.branch];
+        const own = u.branches || [u.branch];   // 一個帳號可管多院
+        const list = u.role === 'admin' ? BRANCHES : BRANCHES.filter(b => own.includes(b));
         $('#branch').innerHTML = list.map(b => `<option>${esc(b)}</option>`).join('');
         $('#branch').disabled = list.length === 1;
         $('#adminBtn').hidden = u.role !== 'admin';
-        $('#who').textContent = u.name;
+        $('#who').textContent = u.username + (u.role === 'admin' ? '（主管理者）' : '');
+        status('');
         const today = new Date(); $('#meet').value = iso(monday(add(today, 6)));   // 今天是週一取今天，否則取下週一
         await load(); await show('edit');
       } catch (e) { fail(e); }
-    });
+    }, fail);
   } catch (e) { fail(new Error('系統啟動失敗：' + e.message)); }
 })();
 })();
