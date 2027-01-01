@@ -208,7 +208,7 @@ function TEA() {
 }
 function teaEdit() {
   const fld = (r, c, label, cls) => `<label class="${cls || ''}">${label}${c === 5 || c === 6 ? `<input placeholder=" " data-k="t${r}_${c}" value="${esc(comma(S[`t${r}_${c}`]))}" inputmode="numeric">` : `<textarea placeholder=" " data-k="t${r}_${c}" rows="1">${esc(S[`t${r}_${c}`])}</textarea>`}</label>`;
-  return '<h3>4. 本月茶會執行進度</h3>' + Array.from({ length: teaCount() }, (_, i) => i + 1).map(r =>
+  return '<h3>4. 本月茶會執行進度</h3><p class="teanote">假如本週跨月，這裡請填寫即將進行的本月茶會。<br>上個月的茶會請切換至「上週週報」補上結案檢討。</p>' + Array.from({ length: teaCount() }, (_, i) => i + 1).map(r =>
     `<div class="ev"><div class="g">${fld(r, 1, `第 ${r} 場　茶會主題`, 'w2')}${fld(r, 2, '日期')}${fld(r, 8, '負責人')}${fld(r, 3, 'TA／異業／大使／DC')}${fld(r, 4, '地點（院內／場外）')}${fld(r, 5, '目標新客數')}${fld(r, 6, '目標業績')}${fld(r, 7, '目前進度', 'w2')}${fld(r, 9, '結案檢討', 'w2')}</div></div>`).join('') +
     '<button type="button" id="addTea" class="small">＋ 新增一場茶會</button> <span class="muted">沒填的場次不會印在 PDF</span>';
 }

@@ -79,3 +79,4 @@ header #cal .cgrid button.mon:hover{background:#b9d2f7}header #cal .cgrid button
 .warnnote{color:var(--red);font-weight:700;font-size:12px}
 .pic{position:relative}
 .delimg{position:absolute;top:6px;right:6px;width:32px;height:32px;padding:0;border-radius:50%;border:2px solid #fff;background:var(--red);color:#fff;font-size:16px;line-height:1;box-shadow:0 1px 4px #0005}
+.teanote{color:var(--red);font-weight:700;font-size:13px;margin:0 0 8px}
