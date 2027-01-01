@@ -165,7 +165,7 @@ function kpi() {
     `<tr><th>客單價</th>${Q.map(q => A(f(div(n(q + 'r'), n(q + 'p'))))).join('')}${A(f(div(t('rev'), ppl)), '', 'rowspan="2"')}</tr>` +
     `<tr><th>平均客單價</th>${['n', 'o'].map(p => A(f(div(n(p + '_rev'), n(p + '_buy'))), '', 'colspan="2"')).join('')}</tr>` +
     `<tr><th>開卡業績</th>${I('card', 4)}${A(pc(div(n('card'), t('rev'))))}</tr>` +
-    `<tr><th rowspan="2">本月累積開卡／達成率<br>（以當月業績為目標）</th><th colspan="2">本月累積開卡</th><th colspan="2">達成率</th><th rowspan="2"></th></tr><tr>${I('mcard', 2)}${A(pc(div(n('mcard'), mtv)), '', 'colspan="2"')}</tr>`;
+    `<tr><th rowspan="2">本月累積開卡／達成率<br>（以當月業績為目標）</th><th colspan="2">本月累積開卡${P ? '' : '<span class="cap warnnote">若本週跨月，這格仍先填上個月完整月份</span>'}</th><th colspan="2">達成率</th><th rowspan="2"></th></tr><tr>${I('mcard', 2)}${A(pc(div(n('mcard'), mtv)), '', 'colspan="2"')}</tr>`;
   let h = '<h3>3. 新舊客關鍵指標</h3>' + tb([24, 15, 15, 15, 15, 16], r);
   const w = [];
   [['n', '新客'], ['o', '舊客']].forEach(([p, l]) => {
@@ -173,12 +173,12 @@ function kpi() {
     if (c !== n(p + '_buy')) w.push(`${l}：手術＋其他人數 ${c}，購買人數 ${n(p + '_buy')}（同一人同時買兩類，算在手術）`);
     if (v !== n(p + '_rev')) w.push(`${l}：手術＋其他業績 ${f(v)}，業績 ${f(n(p + '_rev'))}`);
   });
-  return h + (w.length ? w.map(x => warn(x)).join('') : warn('人數與業績核對一致', true));
+  return h + w.map(x => warn(x)).join('');   // 只有對不起來時才提醒
 }
 function follow() {
   const st = n('p1') + n('p2') - n('p3'), loc = [1, 2, 3, 4, 5].reduce((s, i) => s + n('l' + i), 0);
-  return '<h3>4. 重點進客跟進分析</h3>' + tb([17, 12, 12, 13, 13, 11, 11, 11], `<tr>${['分析行銷部導客資源', '累積未成交人數', '上週未成交人數', '上週追回成交人數', '目前累積未成交人數'].map(x => `<th>${x}</th>`).join('')}<th rowspan="2">全店已收訂<br>待收狀況</th><th>已付訂待收人數</th><th>待收尾款</th></tr>` +
-    `<tr><th>本月</th>${I('p1')}${I('p2')}${I('p3')}${A(f(st))}${I('p4')}${I('p5')}</tr>`) + '<div style="height:6px"></div>' +
+  return '<h3>4. 重點進客跟進分析</h3>' + tb([17, 12, 12, 13, 13, 11, 11, 11], `<tr><th rowspan="2">跟進行銷部<br>導客資源</th>${['累積未成交人數', '上週未成交人數', '上週追回成交人數', '目前累積未成交人數'].map(x => `<th>${x}</th>`).join('')}<th rowspan="2">全店已收訂<br>待收狀況</th><th>已付訂待收人數</th><th>待收尾款</th></tr>` +
+    `<tr>${I('p1')}${I('p2')}${I('p3')}${A(f(st))}${I('p4')}${I('p5')}</tr>`) + '<div style="height:6px"></div>' +
     tb(null, H(['在地化進客掌握', '客介客', 'MG同仁介', '店內大使／大使介', '商圈異業結盟', '在地里鄰社群', '總達成', '目標', '達成率']) +
     `<tr><th>本月</th>${[1, 2, 3, 4, 5].map(i => I('l' + i)).join('')}${A(f(loc))}${A(localTarget())}${A(pc(div(loc, localTarget())))}</tr>`);
 }
