@@ -14,6 +14,8 @@ let holidays = HOLIDAYS;
 const store = window.makeStore();
 let user = null, view = 'edit', P = false;
 let cfg = {}, daily = {}, S = {}, IMG = {}, prevS = {};
+const auto = new Set();   // 由上週計畫帶入、主管還沒改過的欄位：不存檔，每次都取上週最新內容
+const TOOL = 'https://machbubu611-dot.github.io/appointment-analyzer/';
 let rid = '', fresh = false, pending = {}, timer = null, unwatch = () => {}, seq = 0;
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -113,7 +115,7 @@ function sec2() {
   const { y, m } = dates(), t = catTargets(y, m), mt = t ? t.reduce((a, b) => a + b, 0) : null;
   const a = n('ma'), g = mt == null ? null : mt - a, same = actual(y - 1, m);
   const cmp = same != null && has(S.ma), od = openDays();
-  let h = `<h2>二、本月目標進度（${y}年${m}月 整月數字）</h2><h3>1. 本月進度</h3>` + tb(null,
+  let h = `<h2>二、本月目標進度（${y}年${m}月 整月數字）${P ? '' : '<span class="h2note">當本週有跨月時，先填寫上個月完整月份數據資料。</span>'}</h2><h3>1. 本月進度</h3>` + tb(null,
     H(['本月目標', '本月業績累計', '本月目標缺口', '倒數營業天數', '每日進度', '本月同期業績', '本月同期成長％', '本月同期差額']) +
     `<tr>${A(mt == null ? '未設定' : f(mt))}${I('ma')}${gap(g)}${A(od.over ? '0<span class="cap">本月已結束</span>' : od.c)}${A(g != null && od.c ? f(Math.max(g, 0) / od.c) : '—')}${A(same == null ? '—' : f(same))}` +
     `${A(cmp && same ? pc(a / same - 1) : '—', cmp && a < same ? 'red' : 'green')}${A(cmp ? f(a - same) : '—', cmp && a < same ? 'red' : 'green')}</tr>`);
@@ -140,7 +142,8 @@ function sec2() {
 function shot(k, title, max) {
   const src = IMG[k];
   if (P) return `<h3>${title}</h3>` + (src ? `<img class="shot" src="${src}" style="max-height:${max}mm">` : '<div class="none">尚未上傳圖片</div>');
-  return `<h3>${title}</h3><label class="drop">點此或拖曳上傳圖片<input type="file" accept="image/*" data-img="${k}" hidden>${src ? `<img src="${src}">` : ''}</label>`;
+  return `<h3>${title} <a class="tool" href="${TOOL}" target="_blank" rel="noopener">開啟預約分析工具 ↗</a></h3>` +
+    `<p class="muted hint">請下載預約表上傳至連結後，儲存對應週次的圖片上傳。${k === 'next' ? '下週預估只需整張上傳，系統會自動保留上方整間店狀況。' : ''}</p><label class="drop">點此或拖曳上傳圖片<input type="file" accept="image/*" data-img="${k}" hidden>${src ? `<img src="${src}">` : ''}</label>`;
 }
 
 /* ---------- 三、上週 ---------- */
@@ -179,8 +182,8 @@ function follow() {
     tb(null, H(['在地化進客掌握', '客介客', 'MG同仁介', '店內大使／大使介', '商圈異業結盟', '在地里鄰社群', '總達成', '目標', '達成率']) +
     `<tr><th>本月</th>${[1, 2, 3, 4, 5].map(i => I('l' + i)).join('')}${A(f(loc))}${A(localTarget())}${A(pc(div(loc, localTarget())))}</tr>`);
 }
-const RES = () => ({ title: '5. 呼應上週執行策略成果說明', w: [18, 46, 36], head: [H(['', '執行成果', '可複製或需調整方向'])],
-  rows: [1, 2, 3, 4, 5].map(i => `<tr><th>策略${NUM[i - 1]}執行狀況${!P && has(prevS['s' + i]) ? `<div class="prev">上週計畫：${esc(prevS['s' + i])}</div>` : ''}</th>${T('r' + i)}${T('a' + i)}</tr>`) });
+const RES = () => ({ title: '5. 呼應上週執行策略成果說明', w: [10, 30, 31, 29], head: [H(['', '上週策略計畫', '執行成果', '可複製或需調整方向'])],
+  rows: [1, 2, 3, 4, 5].map(i => `<tr><th>策略${NUM[i - 1]}<br>執行狀況</th>${T('ps' + i)}${T('r' + i)}${T('a' + i)}</tr>`) });
 
 /* ---------- 四、本週 ---------- */
 function plan1() {
@@ -212,7 +215,7 @@ function teaEdit() {
 
 /* ---------- 填寫畫面 ---------- */
 const splitHtml = s => `<h3>${s.title}</h3>` + tb(s.w, s.head.join('') + s.rows.join(''));
-const IMG_LAST = () => shot('last', `2. 上週預約人數（${dates().last}）`, 125);
+const IMG_LAST = () => shot('last', `2. 上週預約人數（${dates().last}）`, 170);
 const IMG_NEXT = () => shot('next', `2. 顧客人數預估（${dates().next}）`, 75);
 function renderEdit() {
   P = false;
@@ -223,10 +226,10 @@ function renderEdit() {
 function grow(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
 function rerender() {
   if (view !== 'edit') return;
-  const a = document.activeElement, k = a && a.dataset && a.dataset.k, y = scrollY, sx = $$('#edit .wrap').map(w => w.scrollLeft), at = k && a.selectionStart;
+  const a = document.activeElement, k = a && a.dataset && a.dataset.k, y = scrollY, sx = $$('#edit .wrap').map(w => w.scrollLeft), at = k && a.selectionStart, to = k && a.selectionEnd;
   renderEdit();
   $$('#edit .wrap').forEach((w, i) => w.scrollLeft = sx[i]); scrollTo(0, y);
-  if (k) { const e = $(`#edit [data-k="${k}"]`); if (e) { e.focus({ preventScroll: true }); if (at != null) e.setSelectionRange(at, at); } }
+  if (k) { const e = $(`#edit [data-k="${k}"]`); if (e) { e.focus({ preventScroll: true }); if (at != null) e.setSelectionRange(at, to); } }
 }
 
 /* ---------- PDF 分頁：依內容高度排版，長表格逐列換頁並重複表頭 ---------- */
@@ -300,9 +303,10 @@ async function flush() {
   try { await store.set('reports/' + id, { branch, meet, updated: Date.now(), by: user.username, S: data }, true); fresh = false; status('已儲存'); }
   catch (e) { if (id === rid) pending = { ...data, ...pending }; fail(e); }
 }
+const snapshot = () => Object.fromEntries(Object.entries(S).filter(([k]) => !auto.has(k)));
 function change(k, v) {
-  S[k] = v;
-  if (fresh) pending = { ...S }; else pending[k] = v;   // 第一次存檔要連同自動帶入的內容
+  S[k] = v; auto.delete(k);
+  if (fresh) pending = snapshot(); else pending[k] = v;   // 第一次存檔要連同自動帶入的內容
   clearTimeout(timer); timer = setTimeout(flush, 700);
 }
 async function load() {
@@ -326,11 +330,17 @@ async function load() {
     if (has(prevS.p1) || has(prevS.p2)) S.p1 = String(num(prevS.p1) + num(prevS.p2) - num(prevS.p3));
     if (prev && dates(prev.meet).m === d.m) Object.keys(prevS).filter(k => /^t(\d+_\d|eaN)/.test(k)).forEach(k => S[k] = prevS[k]);
   }
+  auto.clear();
+  [1, 2, 3, 4, 5].forEach(i => {
+    const k = 'ps' + i, v = [prevS['s' + i], prevS['w' + i]].filter(has).join('\n');
+    if (S[k] === undefined && v) { S[k] = v; auto.add(k); }
+  });
   rid = id;
   unwatch = store.watch('reports/' + id, data => {
     if (rid !== id || !data.S) return;
     const inc = { ...data.S, ...pending };
     if (Object.keys(inc).every(k => inc[k] === S[k])) return;
+    Object.keys(inc).forEach(k => auto.delete(k));
     Object.assign(S, inc); fresh = false;
     if (!document.activeElement || !document.activeElement.dataset.k) rerender();
   });
@@ -393,6 +403,33 @@ async function openMeeting(year, month) {
   await draw();
 }
 
+/* 下週預估圖：只留上方「整間店」區塊。找第一個夠高的內容區塊，在它下方的空白列切開；找不到回傳 null */
+function cropTop(file) {
+  return new Promise((ok, no) => {
+    const im = new Image();
+    im.onload = () => {
+      const w = im.width, h = im.height, c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0);
+      URL.revokeObjectURL(im.src);
+      const x0 = Math.floor(w * .01), span = Math.ceil(w * .98), gap = Math.max(4, Math.round(w * .005));
+      const blank = y => { const p = x.getImageData(x0, y, span, 1).data; for (let i = 0; i < p.length; i += 4) if (p[i] < 248 || p[i + 1] < 248 || p[i + 2] < 248) return false; return true; };
+      let start = -1, empty = 0, cut = 0;
+      for (let y = 0; y < h && !cut; y++) {
+        if (!blank(y)) { if (start < 0) start = y; empty = 0; continue; }
+        if (start < 0 || ++empty < gap) continue;
+        const end = y - empty + 1;
+        if (end - start > w * .12) cut = end + gap; else start = -1;
+      }
+      if (!cut || cut > h * .8) return ok(null);
+      const out = document.createElement('canvas'); out.width = w; out.height = cut;
+      out.getContext('2d').drawImage(c, 0, 0);
+      out.toBlob(ok, 'image/png');
+    };
+    im.onerror = () => no(new Error('無法讀取這張圖片，請改用 PNG 或 JPG'));
+    im.src = URL.createObjectURL(file);
+  });
+}
+
 /* ---------- 事件 ---------- */
 $('#edit').addEventListener('compositionend', e => { if (e.target.inputMode === 'numeric') { liveComma(e.target); change(e.target.dataset.k, e.target.value); } });
 $('#edit').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; if (e.target.inputMode === 'numeric' && !e.isComposing) liveComma(e.target); if (e.target.tagName === 'TEXTAREA') grow(e.target); change(k, e.target.value); });
@@ -402,10 +439,12 @@ $('#edit').addEventListener('change', async e => {
   const file = e.target.files[0], id = rid; if (!file) return;
   try {
     status('圖片處理中…');
-    const data = await compress(file);
+    const top = k === 'next' ? await cropTop(file) : null;
+    const data = await compress(top || file);
     await store.set(`reports/${id}/images/${k}`, { data });
-    if (id === rid) { IMG[k] = data; if (fresh) { pending = { ...S }; await flush(); } rerender(); }
-    status('圖片已上傳');
+    if (id === rid) { IMG[k] = data; if (fresh) { pending = snapshot(); await flush(); } rerender(); }
+    if (k === 'next' && !top) status('圖片已上傳，但找不到整間店區塊，保留整張', true);
+    else status(top ? '圖片已上傳，已裁切為整間店狀況' : '圖片已上傳');
   } catch (err) { fail(err); }
 });
 $('#edit').addEventListener('click', e => { if (e.target.id === 'ogsmBtn') { const d = dates().meet; openMeeting(d.getFullYear(), d.getMonth() + 1).catch(fail); } });
