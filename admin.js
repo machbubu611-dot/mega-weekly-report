@@ -273,16 +273,19 @@ window.Admin = (function () {
   function parseBook(buf) {
     const wb = window.XLSX.read(buf, { cellDates: false }), out = {}, skipped = [];
     wb.SheetNames.forEach(name => {
-      const branch = BRANCHES.find(b => name.trim() === b);
-      if (!branch) return skipped.push(name);
+      const tab = BRANCHES.find(b => name.trim() === b);   // 分頁名稱是分院；否則看 C 欄的分院名稱
+      let used = 0;
       window.XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true }).forEach(r => {
+        const branch = tab || BRANCHES.find(b => String(r[2] || '').trim() === b);
         let d = r[0];
         if (typeof d === 'number') { const x = window.XLSX.SSF.parse_date_code(d); d = x && `${x.y}-${pad(x.m)}-${pad(x.d)}`; }
         else { const m = String(d || '').match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/); d = m && `${m[1]}-${pad(m[2])}-${pad(m[3])}`; }
-        if (!d || r[1] === undefined || r[1] === '') return;
+        if (!branch || !d || r[1] === undefined || r[1] === '') return;
         const id = `${branch}_${d.slice(0, 4)}`;
         ((out[id] ||= { days: {} }).days)[d] = num(r[1]);
+        used++;
       });
+      if (!used) skipped.push(name);
     });
     return { out, skipped };
   }
@@ -318,7 +321,7 @@ window.Admin = (function () {
       <p>上傳「分店合併預算表」Excel，讀取各分院分頁的九類每月目標。選好檔案就直接建檔到「每月銷售類別目標」。同年度已有資料或檔案有問題時，會先詢問。</p>
       <input type="file" id="budget" accept=".xlsx,.xls">${importState(all)}</div>
       <div class="card"><h2>匯入每日業績</h2>
-      <p>選擇「每日業績」的 Excel（分頁名稱＝分院，A 欄日期、B 欄合計），或系統附的「初始資料.json」、目標檔（.json）。同一天以最新匯入的為準。</p>
+      <p>選擇「每日業績」的 Excel（A 欄日期、B 欄合計；分頁名稱是分院，或 C 欄填分院名稱），或系統附的「初始資料.json」、目標檔（.json）。同一天以最新匯入的為準。</p>
       <input type="file" id="file" accept=".xlsx,.xls,.json"></div>
       <div class="card"><h2>目前資料</h2><div class="wrap"><table><tbody><tr><th>分院</th><th>年度</th><th>天數</th><th>起訖日</th><th>合計</th></tr>
       ${docs.sort((a, b) => BRANCHES.indexOf(a.id.split('_')[0]) - BRANCHES.indexOf(b.id.split('_')[0]) || a.id.localeCompare(b.id)).map(d => { const [b, y] = d.id.split('_'), k = Object.keys(d.days).sort(); return `<tr><td>${esc(b)}</td><td>${y}</td><td>${k.length}</td><td>${k[0]} ～ ${k[k.length - 1]}</td><td>${f(k.reduce((s, x) => s + d.days[x], 0))}</td></tr>`; }).join('') || '<tr><td colspan="5">尚未匯入</td></tr>'}

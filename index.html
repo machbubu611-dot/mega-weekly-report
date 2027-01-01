@@ -10,7 +10,8 @@
   <b>美加醫美 分院週報</b>
   <span id="tools" hidden>
     <select id="branch"></select>
-    <label>週會日（週一）<input type="date" id="meet"></label>
+    <span class="meetbox">週會日（週一）<button type="button" id="meetBtn" aria-haspopup="dialog">選擇日期</button><input type="hidden" id="meet">
+      <div id="cal" role="dialog" aria-label="選擇週會日" hidden></div></span>
     <button data-view="edit" class="on">填寫</button>
     <button data-view="pv">PDF 預覽</button>
     <button id="pdf">下載 PDF</button>

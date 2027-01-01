@@ -430,6 +430,42 @@ function cropTop(file) {
   });
 }
 
+/* ---------- 週會日小日曆：只有週一能點 ---------- */
+const FIRST = `${YEARS[0]}-01-06`, LAST = `${YEARS[YEARS.length - 1] + 1}-01-03`;   // 可分析的週次範圍
+let calMonth = null;
+function setMeet(v) { $('#meet').value = v; $('#meetBtn').textContent = v.replace(/-/g, '/') + '（一） ▾'; }
+function drawCal() {
+  const y = calMonth.getFullYear(), m = calMonth.getMonth(), sel = $('#meet').value, today = iso(new Date());
+  const days = new Date(y, m + 1, 0).getDate(), lead = (calMonth.getDay() + 6) % 7;
+  let cells = '<span></span>'.repeat(lead);
+  for (let d = 1; d <= days; d++) {
+    const date = new Date(y, m, d), k = iso(date), now = k === today ? ' today' : '';
+    cells += date.getDay() === 1 && k >= FIRST && k <= LAST
+      ? `<button type="button" class="mon${k === sel ? ' sel' : ''}${now}" data-day="${k}" aria-label="${y}年${m + 1}月${d}日 週一">${d}</button>`
+      : `<span class="off${now}">${d}</span>`;
+  }
+  $('#cal').innerHTML = `<div class="chead"><button type="button" data-step="-1" aria-label="上個月" ${iso(calMonth) <= FIRST ? 'disabled' : ''}>‹</button>
+    <b>${y}年 ${m + 1}月</b><button type="button" data-step="1" aria-label="下個月" ${iso(new Date(y, m + 1, 1)) > LAST ? 'disabled' : ''}>›</button></div>
+    <div class="cgrid">${[...'一二三四五六日'].map((w, i) => `<em class="${i ? '' : 'w1'}">${w}</em>`).join('')}${cells}</div>
+    <p>週會固定週一，只能選藍色日期</p>`;
+}
+function openCal(open) {
+  const c = $('#cal'); c.hidden = !open; if (!open) return;
+  const d = new Date($('#meet').value + 'T00:00'); calMonth = new Date(d.getFullYear(), d.getMonth(), 1); drawCal();
+  c.style.left = '0px';
+  const over = c.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+  if (over > 0) c.style.left = -over + 'px';
+}
+$('#meetBtn').onclick = e => { e.stopPropagation(); openCal($('#cal').hidden); };
+$('#cal').onclick = e => {
+  e.stopPropagation();
+  const { step, day } = e.target.dataset;
+  if (step) { calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + +step, 1); drawCal(); }
+  if (day) { openCal(false); setMeet(day); $('#meet').dispatchEvent(new Event('change')); }
+};
+addEventListener('click', () => openCal(false));
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#cal').hidden) { openCal(false); $('#meetBtn').focus(); } });
+
 /* ---------- 事件 ---------- */
 $('#edit').addEventListener('compositionend', e => { if (e.target.inputMode === 'numeric') { liveComma(e.target); change(e.target.dataset.k, e.target.value); } });
 $('#edit').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; if (e.target.inputMode === 'numeric' && !e.isComposing) liveComma(e.target); if (e.target.tagName === 'TEXTAREA') grow(e.target); change(k, e.target.value); });
@@ -457,7 +493,7 @@ $$('header [data-view]').forEach(b => b.onclick = async () => { try { await flus
 $('#pdf').onclick = download;
 const switchReport = async () => {
   const v = $('#meet').value; if (!v) return;
-  $('#meet').value = iso(monday(new Date(v + 'T00:00')));
+  setMeet(iso(monday(new Date(v + 'T00:00'))));
   try { await load(); await show(view === 'admin' ? 'edit' : view); } catch (e) { fail(e); }
 };
 $('#branch').onchange = $('#meet').onchange = switchReport;
@@ -485,7 +521,7 @@ window.App = { comma, liveComma, compress, openMeeting, BRANCHES, CATS, YEARS, H
         $('#adminBtn').hidden = u.role !== 'admin';
         $('#who').textContent = u.username + (u.role === 'admin' ? '（主管理者）' : '');
         status('');
-        const today = new Date(); $('#meet').value = iso(monday(add(today, 6)));   // 今天是週一取今天，否則取下週一
+        const today = new Date(); setMeet(iso(monday(add(today, 6))));   // 今天是週一取今天，否則取下週一
         await load(); await show('edit');
       } catch (e) { fail(e); }
     }, fail);
