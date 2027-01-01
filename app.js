@@ -55,10 +55,10 @@ const localTarget = () => has(cfg.local) ? num(cfg.local) : 45;
 
 /* ---------- 版面元件 ---------- */
 const I = (k, span) => { const s = span ? ` colspan="${span}"` : '';
-  if (!P) return `<td${s}><input data-k="${k}" value="${esc(S[k])}" inputmode="numeric"></td>`;
+  if (!P) return `<td${s}><input placeholder=" " data-k="${k}" value="${esc(S[k])}" inputmode="numeric"></td>`;
   return `<td${s}>${!has(S[k]) ? '' : /^-?[\d,]+(\.\d+)?$/.test(String(S[k]).trim()) ? f(n(k)) : esc(S[k])}</td>`; };
 const T = (k, span, cls) => { const s = span ? ` colspan="${span}"` : '';
-  return P ? `<td class="txt"${s}>${esc(S[k])}</td>` : `<td${s}><textarea data-k="${k}" rows="1">${esc(S[k])}</textarea></td>`; };
+  return P ? `<td class="txt"${s}>${esc(S[k])}</td>` : `<td${s}><textarea placeholder=" " data-k="${k}" rows="1">${esc(S[k])}</textarea></td>`; };
 const A = (v, cls, attr) => `<td class="auto ${cls || ''}" ${attr || ''}>${v}</td>`;
 const gap = v => v == null ? A('—') : A(v > 0 ? f(v) : v < 0 ? '超標 ' + f(-v) : '0', v > 0 ? 'red' : 'green');
 const cg = w => w ? '<colgroup>' + w.map(x => `<col style="width:${x}%">`).join('') + '</colgroup>' : '';
@@ -96,16 +96,17 @@ function sec2() {
   const part = (from, to, fn) => { let s = 0; for (let i = from; i <= to; i++) s += fn(i); return s; };
   const nf = t ? part(4, 8, i => t[i]) : null, na = part(4, 8, i => n('c' + i));
   let r = `<tr><th rowspan="2">項目（單品／套組）</th><th colspan="2">${y}當月預估</th><th colspan="6">${y}本月目前進度</th></tr>` +
-    H(['業績達成', '佔比', '本月累計業績', '實際佔比％', '缺口', '佔比差額%', '養客總和', '目標(80%)']);
+    H(['業績達成', '佔比', '本月累計業績', '實際佔比％', '缺口', '佔比差額%', '養客金額', '佔比／達成']);
   CATS.forEach((name, i) => {
     const e = div(n('c' + i), tot), p = mt ? t[i] / mt : null, df = e == null || p == null ? null : e - p;
     r += `<tr><th>${name}</th>${A(t ? f(t[i]) : '—')}${A(pc(p))}${I('c' + i)}${A(pc(e))}${gap(t ? t[i] - n('c' + i) : null)}${A(df == null ? '—' : (df > 0 ? '+' : '') + pc(df), df < 0 ? 'red' : 'green')}`;
-    if (i === 0) r += A(f(nf), '', 'rowspan="4"') + A(pc(mt ? nf / mt : null), '', 'rowspan="4"');
-    if (i === 4) { const q = nf ? na / nf : null; r += A(f(na), '', 'rowspan="5"') + A(pc(q), q == null ? '' : q >= .8 ? 'green' : 'red', 'rowspan="5"'); }
+    const K = (title, v, note) => `<span class="cap">${title}</span>${v}${note ? `<span class="cap">${note}</span>` : ''}`;
+    if (i === 0) r += A(K('養客目標金額', f(nf)), '', 'rowspan="4"') + A(K('養客目標佔比', pc(mt ? nf / mt : null)), '', 'rowspan="4"');
+    if (i === 4) { const q = nf ? na / nf : null; r += A(K('養客累計業績', f(na)), '', 'rowspan="5"') + A(K('養客達成率', pc(q), '目標 80%'), q == null ? '' : q >= .8 ? 'green' : 'red', 'rowspan="5"'); }
     r += '</tr>';
   });
   r += `<tr><th>合計</th>${A(f(mt))}${A(mt ? '100%' : '—')}${A(f(tot))}${A(tot ? '100%' : '—')}${gap(mt == null ? null : mt - tot)}${A('—')}${A('')}${A('')}</tr>`;
-  h += '<h3>2. 銷售類別分析、跟進</h3>' + tb([19, 11, 8, 12, 10, 11, 10, 11, 8], r);
+  h += '<h3>2. 銷售類別分析、跟進</h3>' + tb([17, 11, 7, 12, 9, 11, 9, 12, 12], r);
   if (tot && a && tot !== a) h += warn(`類別合計 ${f(tot)} 與本月業績累計 ${f(a)} 不一致`);
   return h;
 }
@@ -177,7 +178,7 @@ function TEA() {
       `<tr><th>目前進度</th>${T(`t${r}_7`, 2)}<th>結案檢討</th>${T(`t${r}_9`, 3)}</tr>`) };
 }
 function teaEdit() {
-  const fld = (r, c, label, cls) => `<label class="${cls || ''}">${label}${c === 5 || c === 6 ? `<input data-k="t${r}_${c}" value="${esc(S[`t${r}_${c}`])}" inputmode="numeric">` : `<textarea data-k="t${r}_${c}" rows="1">${esc(S[`t${r}_${c}`])}</textarea>`}</label>`;
+  const fld = (r, c, label, cls) => `<label class="${cls || ''}">${label}${c === 5 || c === 6 ? `<input placeholder=" " data-k="t${r}_${c}" value="${esc(S[`t${r}_${c}`])}" inputmode="numeric">` : `<textarea placeholder=" " data-k="t${r}_${c}" rows="1">${esc(S[`t${r}_${c}`])}</textarea>`}</label>`;
   return '<h3>4. 本月茶會執行進度</h3>' + Array.from({ length: teaCount() }, (_, i) => i + 1).map(r =>
     `<div class="ev"><div class="g">${fld(r, 1, `第 ${r} 場　茶會主題`, 'w2')}${fld(r, 2, '日期')}${fld(r, 8, '負責人')}${fld(r, 3, 'TA／異業／大使／DC')}${fld(r, 4, '地點（院內／場外）')}${fld(r, 5, '目標新客數')}${fld(r, 6, '目標業績')}${fld(r, 7, '目前進度', 'w2')}${fld(r, 9, '結案檢討', 'w2')}</div></div>`).join('') +
     '<button type="button" id="addTea" class="small">＋ 新增一場茶會</button> <span class="muted">沒填的場次不會印在 PDF</span>';

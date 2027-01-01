@@ -54,3 +54,6 @@ main input:focus,main textarea:focus{outline:2px solid var(--navy);background:#f
 .checks{flex-basis:100%;border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px 10px;display:flex;flex-wrap:wrap;gap:6px 18px}.checks label{display:flex;flex-direction:row;align-items:center;gap:6px;width:auto}.checks input{width:auto;margin:0}.checks:disabled{opacity:.45}
 #addAcc [name=email]{width:280px}
 .imported{margin-top:12px}.imported b{color:#1e7d4f}
+.cap{display:block;font-size:11px;font-weight:400;color:#55657a;line-height:1.4}.sheet .cap{font-size:7.5pt}
+/* 待手動填寫：淡黃底，填了變白 */
+#edit input[data-k]:placeholder-shown,#edit textarea[data-k]:placeholder-shown,#edit .drop:not(:has(img)){background:#fff6bf}
