@@ -226,10 +226,10 @@ window.Admin = (function () {
       <p>上傳「分店合併預算表」Excel，讀取各分院分頁的九類每月目標。選好檔案就直接建檔到「每月銷售類別目標」。同年度已有資料或檔案有問題時，會先詢問。</p>
       <input type="file" id="budget" accept=".xlsx,.xls">${importState(all)}</div>
       <div class="card"><h2>匯入每日業績</h2>
-      <p>選擇「每日業績」的 Excel（分頁名稱＝分院，A 欄日期、B 欄合計），或系統附的「初始資料.json」。同一天以最新匯入的為準。</p>
+      <p>選擇「每日業績」的 Excel（分頁名稱＝分院，A 欄日期、B 欄合計），或系統附的「初始資料.json」、目標檔（.json）。同一天以最新匯入的為準。</p>
       <input type="file" id="file" accept=".xlsx,.xls,.json"></div>
       <div class="card"><h2>目前資料</h2><div class="wrap"><table><tbody><tr><th>分院</th><th>年度</th><th>天數</th><th>起訖日</th><th>合計</th></tr>
-      ${docs.sort((a, b) => a.id.localeCompare(b.id)).map(d => { const [b, y] = d.id.split('_'), k = Object.keys(d.days).sort(); return `<tr><td>${esc(b)}</td><td>${y}</td><td>${k.length}</td><td>${k[0]} ～ ${k[k.length - 1]}</td><td>${f(k.reduce((s, x) => s + d.days[x], 0))}</td></tr>`; }).join('') || '<tr><td colspan="5">尚未匯入</td></tr>'}
+      ${docs.sort((a, b) => BRANCHES.indexOf(a.id.split('_')[0]) - BRANCHES.indexOf(b.id.split('_')[0]) || a.id.localeCompare(b.id)).map(d => { const [b, y] = d.id.split('_'), k = Object.keys(d.days).sort(); return `<tr><td>${esc(b)}</td><td>${y}</td><td>${k.length}</td><td>${k[0]} ～ ${k[k.length - 1]}</td><td>${f(k.reduce((s, x) => s + d.days[x], 0))}</td></tr>`; }).join('') || '<tr><td colspan="5">尚未匯入</td></tr>'}
       </tbody></table></div></div>`;
     p.querySelectorAll('[data-see]').forEach(b => b.onclick = () => {
       const [branch, y] = b.dataset.see.split('|'); sel = { branch, year: +y }; tab = 'goal'; render().catch(fail);
@@ -259,14 +259,15 @@ window.Admin = (function () {
         if (file.name.endsWith('.json')) { const j = JSON.parse(await file.text()); out = j.daily; targets = j.targets || {}; }
         else ({ out, skipped } = parseBook(await file.arrayBuffer()));
         const ids = Object.keys(out || {}).filter(id => BRANCHES.includes(id.split('_')[0]));
-        if (!ids.length) throw new Error('找不到資料，請確認分頁名稱是分院名稱');
+        const goals = Object.keys(targets).filter(b => BRANCHES.includes(b));
+        if (!ids.length && !goals.length) throw new Error('找不到資料，請確認分頁名稱是分院名稱');
         for (const id of ids) {
           const old = (await store.get('daily/' + id)) || { days: {} };
           await store.set('daily/' + id, { days: { ...old.days, ...out[id].days } });
         }
-        for (const b of Object.keys(targets).filter(b => BRANCHES.includes(b))) await saveMonths(b, targets[b]);
+        for (const b of goals) await saveMonths(b, targets[b]);
         await render();
-        status((Object.keys(targets).length ? '含分院目標；' : '') + `已匯入 ${ids.length} 筆分院年度資料` + (skipped.length ? `（略過分頁：${skipped.join('、')}）` : ''));
+        status([goals.length ? `已匯入 ${goals.length} 院的每月類別目標` : '', ids.length ? `已匯入 ${ids.length} 筆分院年度業績` : ''].filter(Boolean).join('；') + (skipped.length ? `（略過分頁：${skipped.join('、')}）` : ''));
       } catch (err) { fail(err); }
     };
   }
