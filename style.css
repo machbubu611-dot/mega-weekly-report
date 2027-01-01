@@ -53,3 +53,4 @@ main input:focus,main textarea:focus{outline:2px solid var(--navy);background:#f
 @media print{body{background:#fff}header,#status,#edit,#admin,#login{display:none!important}#print{padding:0!important}.sheet{margin:0;box-shadow:none;page-break-after:always;height:296mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .checks{flex-basis:100%;border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px 10px;display:flex;flex-wrap:wrap;gap:6px 18px}.checks label{display:flex;flex-direction:row;align-items:center;gap:6px;width:auto}.checks input{width:auto;margin:0}.checks:disabled{opacity:.45}
 #addAcc [name=email]{width:280px}
+.imported{margin-top:12px}.imported b{color:#1e7d4f}

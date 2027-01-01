@@ -75,9 +75,10 @@ window.Admin = (function () {
     });
     return { year, out, notes };
   }
-  async function saveMonths(branch, months) {
+  async function saveMonths(branch, months, info) {
     const doc = (await store.get('branches/' + branch)) || {};
     doc.months = { ...(doc.months || {}), ...months };
+    if (info) doc.budgetImport = { ...(doc.budgetImport || {}), [info.year]: { file: info.file, at: info.at } };
     await store.set('branches/' + branch, doc);
   }
 
@@ -194,37 +195,59 @@ window.Admin = (function () {
     return { out, skipped };
   }
 
+  /* 依資料庫實際內容顯示各年度是否已匯入每月類別目標 */
+  function importState(all) {
+    const done = (b, y) => Array.from({ length: 12 }, (_, i) => (all[b].months || {})[`${y}-${pad(i + 1)}`]).filter(m => m && m.some(has));
+    const years = YEARS.filter(y => BRANCHES.some(b => done(b, y).length));
+    if (!years.length) return '<p class="muted">尚未匯入任何年度的每月銷售類別目標。</p>';
+    return years.map(y => {
+      const last = BRANCHES.map(b => (all[b].budgetImport || {})[y]).filter(Boolean).sort((a, b) => b.at - a.at)[0];
+      const total = b => done(b, y).flat().reduce((s, x) => s + num(x), 0);
+      return `<div class="imported" data-year="${y}"><p><b>✔ ${y} 年已匯入</b>${last ? `　<span class="muted">${esc(last.file)}｜${new Date(last.at).toLocaleString('zh-TW', { hour12: false })}</span>` : ''}</p>
+        <div class="wrap"><table><tbody><tr><th>分院</th><th>已建檔月數</th><th>九類目標合計</th><th>操作</th></tr>
+        ${BRANCHES.map(b => { const n = done(b, y).length; return `<tr><td>${b}</td><td>${n ? n + ' / 12' : '<span class="red">未匯入</span>'}</td><td>${n ? f(total(b)) : '—'}</td><td><button class="small" data-see="${b}|${y}">查看每月類別目標</button></td></tr>`; }).join('')}
+        <tr><th>合計</th><th></th><th>${f(BRANCHES.reduce((s, b) => s + total(b), 0))}</th><th></th></tr></tbody></table></div></div>`;
+    }).join('');
+  }
+
+  /* 寫入後讀回比對，全部一致才算匯入成功 */
+  async function writeBudget(year, out, file) {
+    const ids = Object.keys(out), info = { year, file, at: Date.now() };
+    for (const b of ids) await saveMonths(b, Object.fromEntries(out[b].map((a, i) => [`${year}-${pad(i + 1)}`, a])), info);
+    const all = await readBranches();
+    const bad = ids.filter(b => out[b].some((a, i) => JSON.stringify((all[b].months || {})[`${year}-${pad(i + 1)}`]) !== JSON.stringify(a)));
+    if (bad.length) throw new Error('匯入未完成，請重新上傳：' + bad.join('、'));
+    sel.year = year; ov = { year, month: 0 };
+  }
+
   async function data(p) {
-    const docs = await store.list('daily');
+    const [docs, all] = await Promise.all([store.list('daily'), readBranches()]);
     p.innerHTML = `<div class="card"><h2>匯入分店預算表</h2>
-      <p>上傳「分店合併預算表」Excel，讀取各分院分頁的九類每月目標。匯入前會先列出金額讓您確認；同年度的舊目標會被覆蓋。</p>
-      <input type="file" id="budget" accept=".xlsx,.xls"><div id="preview"></div></div>
+      <p>上傳「分店合併預算表」Excel，讀取各分院分頁的九類每月目標。選好檔案就直接建檔到「每月銷售類別目標」。同年度已有資料或檔案有問題時，會先詢問。</p>
+      <input type="file" id="budget" accept=".xlsx,.xls">${importState(all)}</div>
       <div class="card"><h2>匯入每日業績</h2>
       <p>選擇「每日業績」的 Excel（分頁名稱＝分院，A 欄日期、B 欄合計），或系統附的「初始資料.json」。同一天以最新匯入的為準。</p>
       <input type="file" id="file" accept=".xlsx,.xls,.json"></div>
       <div class="card"><h2>目前資料</h2><div class="wrap"><table><tbody><tr><th>分院</th><th>年度</th><th>天數</th><th>起訖日</th><th>合計</th></tr>
       ${docs.sort((a, b) => a.id.localeCompare(b.id)).map(d => { const [b, y] = d.id.split('_'), k = Object.keys(d.days).sort(); return `<tr><td>${esc(b)}</td><td>${y}</td><td>${k.length}</td><td>${k[0]} ～ ${k[k.length - 1]}</td><td>${f(k.reduce((s, x) => s + d.days[x], 0))}</td></tr>`; }).join('') || '<tr><td colspan="5">尚未匯入</td></tr>'}
       </tbody></table></div></div>`;
+    p.querySelectorAll('[data-see]').forEach(b => b.onclick = () => {
+      const [branch, y] = b.dataset.see.split('|'); sel = { branch, year: +y }; tab = 'goal'; render().catch(fail);
+    });
     p.querySelector('#budget').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
-      const box = p.querySelector('#preview');
       try {
         status('讀取中…');
         const { year, out, notes } = parseBudget(await file.arrayBuffer()), ids = Object.keys(out);
         e.target.value = '';
         if (!ids.length) throw new Error('讀不到任何分院目標：' + notes.join('；'));
-        const sum = b => out[b].flat().reduce((s, x) => s + x, 0);
-        box.innerHTML = `<h3>${year} 年目標（尚未寫入）</h3>${notes.map(x => `<p class="red">⚠ ${esc(x)}</p>`).join('')}
-          <div class="wrap"><table><tbody><tr>${ids.map(b => `<th>${b}</th>`).join('')}<th>合計</th></tr><tr>${ids.map(b => `<td>${f(sum(b))}</td>`).join('')}<td class="auto">${f(ids.reduce((s, b) => s + sum(b), 0))}</td></tr></tbody></table></div>
-          <p><button class="primary" id="apply">確認寫入</button></p>`;
-        status('');
-        box.querySelector('#apply').onclick = async () => {
-          try {
-            status('寫入中…');
-            for (const b of ids) await saveMonths(b, Object.fromEntries(out[b].map((a, i) => [`${year}-${pad(i + 1)}`, a])));
-            ov = { year, month: 0 }; tab = 'view'; await render(); status(`${year} 年目標已寫入`);
-          } catch (err) { fail(err); }
-        };
+        const old = ids.filter(b => Object.keys(all[b].months || {}).some(k => k.startsWith(year + '-') && all[b].months[k].some(has)));
+        const ask = [...notes, ...(old.length ? [`${year} 年已有資料（${old.join('、')}），會以這個檔案覆蓋`] : [])];
+        if (ask.length && !confirm(ask.join('\n') + '\n\n要繼續匯入嗎？')) return status('已取消，沒有變更');
+        status('匯入中…');
+        await writeBudget(year, out, file.name);
+        await render();
+        status(`✔ ${year} 年已匯入 ${ids.length} 院，每月銷售類別目標已建檔`);
       } catch (err) { fail(err); }
     };
     p.querySelector('#file').onchange = async e => {
