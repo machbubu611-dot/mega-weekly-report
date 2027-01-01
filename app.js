@@ -143,7 +143,7 @@ function shot(k, title, max) {
   const src = IMG[k];
   if (P) return `<h3>${title}</h3>` + (src ? `<img class="shot" src="${src}" style="max-height:${max}mm">` : '<div class="none">尚未上傳圖片</div>');
   return `<h3>${title} <a class="tool" href="${TOOL}" target="_blank" rel="noopener">開啟預約分析工具 ↗</a></h3>` +
-    `<p class="muted hint">請下載預約表上傳至連結後，儲存對應週次的圖片上傳。${k === 'next' ? '下週預估只需整張上傳，系統會自動保留上方整間店狀況。' : ''}</p><label class="drop">點此或拖曳上傳圖片<input type="file" accept="image/*" data-img="${k}" hidden>${src ? `<img src="${src}">` : ''}</label>`;
+    `<p class="muted hint">請下載預約表上傳至連結後，儲存對應週次的圖片上傳。${k === 'next' ? '下週預估只需整張上傳，系統會自動保留上方整間店狀況。' : ''}</p><div class="pic"><label class="drop">點此或拖曳上傳圖片<input type="file" accept="image/*" data-img="${k}" hidden>${src ? `<img src="${src}">` : ''}</label>${src ? `<button type="button" class="delimg" data-del="${k}" title="刪除圖片" aria-label="刪除圖片">✕</button>` : ''}</div>`;
 }
 
 /* ---------- 三、上週 ---------- */
@@ -484,6 +484,15 @@ $('#edit').addEventListener('change', async e => {
   } catch (err) { fail(err); }
 });
 $('#edit').addEventListener('click', e => { if (e.target.id === 'ogsmBtn') { const d = dates().meet; openMeeting(d.getFullYear(), d.getMonth() + 1).catch(fail); } });
+$('#edit').addEventListener('click', async e => {   // 傳錯圖片：按 ✕ 刪除
+  const k = e.target.dataset.del, id = rid;
+  if (!k || !confirm('確定刪除這張圖片？')) return;
+  try {
+    await store.del(`reports/${id}/images/${k}`);
+    if (id === rid) { IMG[k] = undefined; rerender(); }
+    status('圖片已刪除');
+  } catch (err) { fail(err); }
+});
 $('#edit').addEventListener('click', e => { if (e.target.id === 'addTea') { change('teaN', String(teaCount() + 1)); rerender(); } });
 ['dragover', 'drop'].forEach(t => $('#edit').addEventListener(t, e => {
   const l = e.target.closest('.drop'); if (!l) return; e.preventDefault();

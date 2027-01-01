@@ -77,3 +77,5 @@ header #cal .cgrid button.mon{height:32px;padding:0;border:0;border-radius:6px;b
 header #cal .cgrid button.mon:hover{background:#b9d2f7}header #cal .cgrid button.sel{background:var(--navy);color:#fff}
 .cgrid .today{outline:2px solid #e0a500;outline-offset:-2px;border-radius:6px}#cal p{margin:8px 0 0;font-size:12px;color:#667;text-align:center}
 .warnnote{color:var(--red);font-weight:700;font-size:12px}
+.pic{position:relative}
+.delimg{position:absolute;top:6px;right:6px;width:32px;height:32px;padding:0;border-radius:50%;border:2px solid #fff;background:var(--red);color:#fff;font-size:16px;line-height:1;box-shadow:0 1px 4px #0005}
