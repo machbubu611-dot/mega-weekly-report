@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>美加醫美 分院週報</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <b>美加醫美 分院週報</b>
+  <span id="tools" hidden>
+    <select id="branch"></select>
+    <label>週會日（週一）<input type="date" id="meet"></label>
+    <button data-view="edit" class="on">填寫</button>
+    <button data-view="pv">PDF 預覽</button>
+    <button id="pdf">下載 PDF</button>
+    <button data-view="admin" id="adminBtn" hidden>管理區</button>
+    <button id="logout">登出</button>
+    <small id="who"></small>
+  </span>
+</header>
+<div id="status"></div>
+<main id="login" class="card narrow" hidden>
+  <h2>登入</h2>
+  <form id="loginForm">
+    <label>帳號<input id="user" autocomplete="username" required></label>
+    <label>密碼<input id="pass" type="password" autocomplete="current-password" required></label>
+    <button class="primary">登入</button>
+  </form>
+  <p class="muted" id="loginHint"></p>
+</main>
+<main id="edit" hidden></main>
+<main id="admin" hidden></main>
+<div id="print" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,394 @@
+/* 美加醫美 分院週報 */
+(function () {
+const BRANCHES = ['台北仁愛', '桃園中正', '台中向上', '台中崇德', '高雄巨蛋', '新竹光明'];
+const CATS = ['整形手術類(48%)', '微整針劑類(48%)', '電波音波類(61%)', '針劑類(預防醫學)(70%)', '科技減脂類(62%)', '雷射光療類(67%)', '水光類(含YPRP)(73%)', '美容 SPA類(90%)', '產品類(87%)'];
+const YEARS = [2025, 2026, 2027];
+const NUM = '一二三四五';
+const store = window.makeStore();
+let user = null, view = 'edit', P = false;
+let cfg = {}, daily = {}, S = {}, IMG = {}, prevS = {};
+let rid = '', fresh = false, pending = {}, timer = null, unwatch = () => {}, seq = 0;
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+/* ---------- 小工具 ---------- */
+function status(msg, err) { const e = $('#status'); e.textContent = msg || ''; e.className = err ? 'err' : ''; clearTimeout(e.t); if (msg && !err) e.t = setTimeout(() => e.textContent = '', 2500); }
+const fail = e => { console.error(e); status(e.message || '發生錯誤', true); };
+const num = v => { const x = parseFloat(String(v ?? '').replace(/[,，\s]/g, '')); return isFinite(x) ? x : 0; };
+const has = v => v !== undefined && v !== null && String(v).trim() !== '';
+const n = k => num(S[k]);
+const div = (a, b) => b ? a / b : null;
+const f = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
+const pc = v => v == null ? '—' : Math.round(v * 100) + '%';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pad = x => String(x).padStart(2, '0');
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const slash = d => iso(d).replace(/-/g, '/');
+const add = (d, x) => { const r = new Date(d); r.setDate(r.getDate() + x); return r; };
+const monday = d => add(d, -((d.getDay() + 6) % 7));
+
+/* 週會日（週一）→ 上週、本週；本月區塊以「上週週一」所在月份為準 */
+function dates(meet) {
+  const m = new Date((meet || $('#meet').value) + 'T00:00');
+  const a = add(m, -7);
+  return { meet: m, y: a.getFullYear(), m: a.getMonth() + 1,
+    last: `${slash(a)} – ${slash(add(m, -1))}`, next: `${slash(m)} – ${slash(add(m, 6))}` };
+}
+
+/* ---------- 後台數字 ---------- */
+const annual = y => (cfg.annual || {})[y] || {};
+function monthSum(y, m) {
+  const days = (daily[y] || {}).days || {}, pre = `${y}-${pad(m)}-`;
+  const ks = Object.keys(days).filter(k => k.startsWith(pre));
+  return ks.length ? ks.reduce((s, k) => s + days[k], 0) : null;
+}
+function actual(y, m) { const v = (cfg.actual || {})[`${y}-${pad(m)}`]; return has(v) ? num(v) : monthSum(y, m); }
+function months(y, from, to) { let s = 0; const miss = []; for (let m = from; m <= to; m++) { const v = actual(y, m); if (v == null) miss.push(m); else s += v; } return { s, miss }; }
+function catTargets(y, m) { const a = (cfg.months || {})[`${y}-${pad(m)}`]; return a && a.some(has) ? CATS.map((_, i) => num(a[i])) : null; }
+function yearTarget(c, y) {
+  const ms = Array.from({ length: 12 }, (_, i) => (c.months || {})[`${y}-${pad(i + 1)}`]);
+  if (ms.every(a => a && a.some(has))) return ms.reduce((s, a) => s + a.reduce((t, v) => t + num(v), 0), 0);
+  const v = ((c.annual || {})[y] || {}).target;
+  return has(v) ? num(v) : null;
+}
+const localTarget = () => has(cfg.local) ? num(cfg.local) : 45;
+
+/* ---------- 版面元件 ---------- */
+const I = (k, span) => { const s = span ? ` colspan="${span}"` : '';
+  if (!P) return `<td${s}><input data-k="${k}" value="${esc(S[k])}" inputmode="numeric"></td>`;
+  return `<td${s}>${!has(S[k]) ? '' : /^-?[\d,]+(\.\d+)?$/.test(String(S[k]).trim()) ? f(n(k)) : esc(S[k])}</td>`; };
+const T = (k, span, cls) => { const s = span ? ` colspan="${span}"` : '';
+  return P ? `<td class="txt"${s}>${esc(S[k])}</td>` : `<td${s}><textarea data-k="${k}" rows="1">${esc(S[k])}</textarea></td>`; };
+const A = (v, cls, attr) => `<td class="auto ${cls || ''}" ${attr || ''}>${v}</td>`;
+const gap = v => v == null ? A('—') : A(v > 0 ? f(v) : v < 0 ? '超標 ' + f(-v) : '0', v > 0 ? 'red' : 'green');
+const cg = w => w ? '<colgroup>' + w.map(x => `<col style="width:${x}%">`).join('') + '</colgroup>' : '';
+const tb = (w, body) => `<div class="wrap"><table>${cg(w)}<tbody>${body}</tbody></table></div>`;
+const H = a => '<tr>' + a.map(x => `<th>${x}</th>`).join('') + '</tr>';
+const warn = (t, ok) => P ? '' : `<p class="${ok ? 'green' : 'red'}">${ok ? '✓' : '⚠'} ${t}</p>`;
+
+/* ---------- 一、年度 ---------- */
+function sec1() {
+  const d = dates(), { y, m } = d;
+  const closed = months(y, 1, m - 1), acc = closed.s + n('ma');
+  const target = yearTarget(cfg, y);
+  const g = target == null ? null : target - acc, left = 13 - m;
+  const prev = months(y - 1, 1, m);
+  const same = !prev.miss.length ? prev.s : (m === 12 && has(annual(y - 1).total) ? num(annual(y - 1).total) : null);
+  const full = months(y - 1, 1, 12);
+  const total = has(annual(y - 1).total) ? num(annual(y - 1).total) : (!full.miss.length ? full.s : null);
+  const grow = same && has(S.ma) ? acc / same - 1 : null;
+  let h = `<h2>一、年度達成狀況（${y}年）</h2>` + tb(null, H(['年度目標', '年度累計業績', '年度缺口', '年度達成％', '年度同期成長', '剩下幾個月', '月均值目標', `${y - 1}年度總業績`]) +
+    `<tr>${A(target == null ? '未設定' : f(target))}${A(f(acc))}${gap(g)}${A(pc(target ? acc / target : null))}${A(pc(grow), grow < 0 ? 'red' : 'green')}${A(left)}${A(g == null ? '—' : f(Math.max(g, 0) / left))}${A(total == null ? '未填' : f(total))}</tr>`);
+  if (closed.miss.length) h += warn(`${y}年 ${closed.miss.join('、')} 月沒有業績資料，年度累計尚未完整（請管理者在管理區上傳或填寫）`);
+  return h;
+}
+
+/* ---------- 二、本月 ---------- */
+function sec2() {
+  const { y, m } = dates(), t = catTargets(y, m), mt = t ? t.reduce((a, b) => a + b, 0) : null;
+  const a = n('ma'), g = mt == null ? null : mt - a, same = actual(y - 1, m);
+  const cmp = same != null && has(S.ma);
+  let h = `<h2>二、本月目標進度（${y}年${m}月 整月數字）</h2><h3>1. 本月進度</h3>` + tb(null,
+    H(['本月目標', '本月業績累計', '本月目標缺口', '倒數營業天數', '每日進度', '本月同期業績', '本月同期成長％', '本月同期差額']) +
+    `<tr>${A(mt == null ? '未設定' : f(mt))}${I('ma')}${gap(g)}${I('days')}${A(g != null && n('days') ? f(Math.max(g, 0) / n('days')) : '—')}${A(same == null ? '—' : f(same))}` +
+    `${A(cmp && same ? pc(a / same - 1) : '—', cmp && a < same ? 'red' : 'green')}${A(cmp ? f(a - same) : '—', cmp && a < same ? 'red' : 'green')}</tr>`);
+  const tot = CATS.reduce((s, _, i) => s + n('c' + i), 0);
+  const part = (from, to, fn) => { let s = 0; for (let i = from; i <= to; i++) s += fn(i); return s; };
+  const nf = t ? part(4, 8, i => t[i]) : null, na = part(4, 8, i => n('c' + i));
+  let r = `<tr><th rowspan="2">項目（單品／套組）</th><th colspan="2">${y}當月預估</th><th colspan="6">${y}本月目前進度</th></tr>` +
+    H(['業績達成', '佔比', '本月累計業績', '實際佔比％', '缺口', '佔比差額%', '養客總和', '目標(80%)']);
+  CATS.forEach((name, i) => {
+    const e = div(n('c' + i), tot), p = mt ? t[i] / mt : null, df = e == null || p == null ? null : e - p;
+    r += `<tr><th>${name}</th>${A(t ? f(t[i]) : '—')}${A(pc(p))}${I('c' + i)}${A(pc(e))}${gap(t ? t[i] - n('c' + i) : null)}${A(df == null ? '—' : (df > 0 ? '+' : '') + pc(df), df < 0 ? 'red' : 'green')}`;
+    if (i === 0) r += A(f(nf), '', 'rowspan="4"') + A(pc(mt ? nf / mt : null), '', 'rowspan="4"');
+    if (i === 4) { const q = nf ? na / nf : null; r += A(f(na), '', 'rowspan="5"') + A(pc(q), q == null ? '' : q >= .8 ? 'green' : 'red', 'rowspan="5"'); }
+    r += '</tr>';
+  });
+  r += `<tr><th>合計</th>${A(f(mt))}${A(mt ? '100%' : '—')}${A(f(tot))}${A(tot ? '100%' : '—')}${gap(mt == null ? null : mt - tot)}${A('—')}${A('')}${A('')}</tr>`;
+  h += '<h3>2. 銷售類別分析、跟進</h3>' + tb([19, 11, 8, 12, 10, 11, 10, 11, 8], r);
+  if (tot && a && tot !== a) h += warn(`類別合計 ${f(tot)} 與本月業績累計 ${f(a)} 不一致`);
+  return h;
+}
+
+/* ---------- 共用：圖片 ---------- */
+function shot(k, title, max) {
+  const src = IMG[k];
+  if (P) return `<h3>${title}</h3>` + (src ? `<img class="shot" src="${src}" style="max-height:${max}mm">` : '<div class="none">尚未上傳圖片</div>');
+  return `<h3>${title}</h3><label class="drop">點此或拖曳上傳圖片<input type="file" accept="image/*" data-img="${k}" hidden>${src ? `<img src="${src}">` : ''}</label>`;
+}
+
+/* ---------- 三、上週 ---------- */
+function sec3a() {
+  const g = n('lg') - n('la');
+  return `<h2>三、上週績效目標分析（${dates().last}）</h2><h3>1. 績效預估</h3>` + tb([20, 30, 20, 30],
+    `<tr><th>上週業績目標</th>${I('lg')}<th>缺口</th>${gap(g)}</tr><tr><th>上週實際達成業績</th>${I('la')}<th>達成率％</th>${A(pc(div(n('la'), n('lg'))))}</tr>`);
+}
+function kpi() {
+  const mt = catTargets(dates().y, dates().m), mtv = mt ? mt.reduce((a, b) => a + b, 0) : 0;
+  const t = k => n('n_' + k) + n('o_' + k), rt = (a, b) => pc(div(n(a), n(b)));
+  const row = (lab, k) => `<tr><th>${lab}</th>${I('n_' + k, 2)}${I('o_' + k, 2)}${A(f(t(k)))}</tr>`;
+  const Q = ['n_s', 'n_x', 'o_s', 'o_x'], ppl = Q.reduce((s, q) => s + n(q + 'p'), 0);
+  const r = `<tr><th></th><th colspan="2">新客</th><th colspan="2">舊客</th><th>總數</th></tr>` + row('業績', 'rev') + row('預約客數', 'bk') + row('到店客數', 'vis') +
+    `<tr><th>到店率％</th>${A(rt('n_vis', 'n_bk'), '', 'colspan="2"')}${A(rt('o_vis', 'o_bk'), '', 'colspan="2"')}${A(pc(div(t('vis'), t('bk'))))}</tr>` + row('購買人數', 'buy') +
+    `<tr><th>成交率％</th>${A(rt('n_buy', 'n_vis'), '', 'colspan="2"')}${A(rt('o_buy', 'o_vis'), '', 'colspan="2"')}${A(pc(div(t('buy'), t('vis'))))}</tr>` +
+    `<tr><th>細項</th><th>手術</th><th>其他</th><th>手術</th><th>其他</th>${A(f(t('rev')), '', 'rowspan="2"')}</tr>` +
+    `<tr><th>業績</th>${Q.map(q => I(q + 'r')).join('')}</tr><tr><th>人數</th>${Q.map(q => I(q + 'p')).join('')}${A(f(ppl))}</tr>` +
+    `<tr><th>客單價</th>${Q.map(q => A(f(div(n(q + 'r'), n(q + 'p'))))).join('')}${A(f(div(t('rev'), ppl)), '', 'rowspan="2"')}</tr>` +
+    `<tr><th>平均客單價</th>${['n', 'o'].map(p => A(f(div(n(p + '_rev'), n(p + '_buy'))), '', 'colspan="2"')).join('')}</tr>` +
+    `<tr><th>開卡業績</th>${I('card', 4)}${A(pc(div(n('card'), t('rev'))))}</tr>` +
+    `<tr><th rowspan="2">本月累積開卡／達成率<br>（以當月業績為目標）</th><th colspan="2">本月累積開卡</th><th colspan="2">達成率</th><th rowspan="2"></th></tr><tr>${I('mcard', 2)}${A(pc(div(n('mcard'), mtv)), '', 'colspan="2"')}</tr>`;
+  let h = '<h3>3. 新舊客關鍵指標</h3>' + tb([24, 15, 15, 15, 15, 16], r);
+  const w = [];
+  [['n', '新客'], ['o', '舊客']].forEach(([p, l]) => {
+    const c = n(p + '_sp') + n(p + '_xp'), v = n(p + '_sr') + n(p + '_xr');
+    if (c !== n(p + '_buy')) w.push(`${l}：手術＋其他人數 ${c}，購買人數 ${n(p + '_buy')}（同一人同時買兩類，算在手術）`);
+    if (v !== n(p + '_rev')) w.push(`${l}：手術＋其他業績 ${f(v)}，業績 ${f(n(p + '_rev'))}`);
+  });
+  return h + (w.length ? w.map(x => warn(x)).join('') : warn('人數與業績核對一致', true));
+}
+function follow() {
+  const st = n('p1') + n('p2') - n('p3'), loc = [1, 2, 3, 4, 5].reduce((s, i) => s + n('l' + i), 0);
+  return '<h3>4. 重點進客跟進分析</h3>' + tb([17, 12, 12, 13, 13, 11, 11, 11], H(['分析行銷部導客資源', '累積未成交人數', '上週未成交人數', '上週追回成交人數', '目前累積未成交人數', '全店待收狀況', '已付訂待收人數', '待收尾款']) +
+    `<tr><th>上週</th>${I('p1')}${I('p2')}${I('p3')}${A(f(st))}<th></th>${I('p4')}${I('p5')}</tr>`) + '<div style="height:6px"></div>' +
+    tb(null, H(['在地化進客掌握', '客介客', 'MG同仁介', '店內大使／大使介', '商圈異業結盟', '在地里鄰社群', '總達成', '目標', '達成率']) +
+    `<tr><th>上週</th>${[1, 2, 3, 4, 5].map(i => I('l' + i)).join('')}${A(f(loc))}${A(localTarget())}${A(pc(div(loc, localTarget())))}</tr>`);
+}
+const RES = () => ({ title: '5. 呼應上週執行策略成果說明', w: [18, 46, 36], head: [H(['', '執行成果', '可複製或需調整方向'])],
+  rows: [1, 2, 3, 4, 5].map(i => `<tr><th>策略${NUM[i - 1]}執行狀況${!P && has(prevS['s' + i]) ? `<div class="prev">上週計畫：${esc(prevS['s' + i])}</div>` : ''}</th>${T('r' + i)}${T('a' + i)}</tr>`) });
+
+/* ---------- 四、本週 ---------- */
+function plan1() {
+  const tot = n('wb') + n('wc');
+  return `<h2>四、本週工作目標計畫（${dates().next}）</h2><h3>1. 本週進度績效預估</h3>` + tb(null, H(['本週目標', '本週待收', '本週預估', '本週總業績', '本週缺口']) + `<tr>${I('wa')}${I('wb')}${I('wc')}${A(f(tot))}${gap(n('wa') - tot)}</tr>`);
+}
+const PLAN = () => ({ title: '3. 本週策略執行計畫', w: [11, 48, 11, 11, 19],
+  head: [H(['策略（新主軸／延用）', '相關執行內容：呼應銷售類別、點值、成交率、客單價，如何做？', '負責稽核人', '預估業績', '對應本月哪個OGSM'])],
+  rows: [1, 2, 3, 4, 5].map(i => `<tr><th>策略${NUM[i - 1]}</th>${T('s' + i)}${T('w' + i)}${I('e' + i)}${T('g' + i)}</tr>`) });
+
+/* 茶會：t{場次}_{欄} 1主題 2日期 3TA 4地點 5新客數 6業績 7進度 8負責人 9結案檢討 */
+const teaCount = () => Math.max(1, num(S.teaN) || 4);
+function TEA() {
+  let ids = Array.from({ length: teaCount() }, (_, i) => i + 1);
+  const used = ids.filter(r => [1, 2, 3, 4, 5, 6, 7, 8, 9].some(c => has(S[`t${r}_${c}`])));
+  ids = used.length ? used : [1];
+  return { title: '4. 本月茶會執行進度', w: [6, 20, 11, 17, 14, 9, 12, 11],
+    head: [H(['場次', '茶會主題', '日期', 'TA／異業／大使／DC', '地點（院內／場外）', '目標<br>新客數', '目標<br>業績', '負責人'])],
+    rows: ids.map((r, i) => `<tr><th rowspan="2">${i + 1}</th>${[1, 2, 3, 4].map(c => T(`t${r}_${c}`)).join('')}${I(`t${r}_5`)}${I(`t${r}_6`)}${T(`t${r}_8`)}</tr>` +
+      `<tr><th>目前進度</th>${T(`t${r}_7`, 2)}<th>結案檢討</th>${T(`t${r}_9`, 3)}</tr>`) };
+}
+function teaEdit() {
+  const fld = (r, c, label, cls) => `<label class="${cls || ''}">${label}${c === 5 || c === 6 ? `<input data-k="t${r}_${c}" value="${esc(S[`t${r}_${c}`])}" inputmode="numeric">` : `<textarea data-k="t${r}_${c}" rows="1">${esc(S[`t${r}_${c}`])}</textarea>`}</label>`;
+  return '<h3>4. 本月茶會執行進度</h3>' + Array.from({ length: teaCount() }, (_, i) => i + 1).map(r =>
+    `<div class="ev"><div class="g">${fld(r, 1, `第 ${r} 場　茶會主題`, 'w2')}${fld(r, 2, '日期')}${fld(r, 8, '負責人')}${fld(r, 3, 'TA／異業／大使／DC')}${fld(r, 4, '地點（院內／場外）')}${fld(r, 5, '目標新客數')}${fld(r, 6, '目標業績')}${fld(r, 7, '目前進度', 'w2')}${fld(r, 9, '結案檢討', 'w2')}</div></div>`).join('') +
+    '<button type="button" id="addTea" class="small">＋ 新增一場茶會</button> <span class="muted">沒填的場次不會印在 PDF</span>';
+}
+
+/* ---------- 填寫畫面 ---------- */
+const splitHtml = s => `<h3>${s.title}</h3>` + tb(s.w, s.head.join('') + s.rows.join(''));
+const IMG_LAST = () => shot('last', `2. 上週預約人數（${dates().last}）`, 125);
+const IMG_NEXT = () => shot('next', `2. 顧客人數預估（${dates().next}）`, 75);
+function renderEdit() {
+  P = false;
+  $('#edit').innerHTML = [sec1(), sec2(), sec3a() + IMG_LAST() + kpi() + follow() + splitHtml(RES()), plan1() + IMG_NEXT() + splitHtml(PLAN()) + teaEdit()]
+    .map(x => `<div class="card">${x}</div>`).join('');
+  $$('#edit textarea').forEach(grow);
+}
+function grow(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+function rerender() {
+  if (view !== 'edit') return;
+  const a = document.activeElement, k = a && a.dataset && a.dataset.k, y = scrollY, sx = $$('#edit .wrap').map(w => w.scrollLeft), at = k && a.selectionStart;
+  renderEdit();
+  $$('#edit .wrap').forEach((w, i) => w.scrollLeft = sx[i]); scrollTo(0, y);
+  if (k) { const e = $(`#edit [data-k="${k}"]`); if (e) { e.focus({ preventScroll: true }); if (at != null) e.setSelectionRange(at, at); } }
+}
+
+/* ---------- PDF 分頁：依內容高度排版，長表格逐列換頁並重複表頭 ---------- */
+function paginate() {
+  P = true;
+  const d = dates(), branch = $('#branch').value, box = $('#print');
+  box.innerHTML = '';
+  let inner, body;
+  const page = cls => { const s = document.createElement('div'); s.className = 'sheet'; s.innerHTML = `<div class="body"><div class="inner ${cls || ''}"></div></div>`; box.appendChild(s); body = s.firstChild; inner = body.firstChild; };
+  const over = () => inner.offsetHeight > body.clientHeight;
+  const el = html => { const e = document.createElement('div'); e.innerHTML = html; return e; };
+  const block = html => {
+    const e = el(html); inner.appendChild(e);
+    if (!over()) return;
+    if (inner.children.length > 1) { e.remove(); page(); inner.appendChild(e); }
+    if (over()) e.style.zoom = (body.clientHeight - 6) / e.offsetHeight;
+  };
+  const split = s => {
+    let e, tbody, count;
+    const open = more => { e = el(`<h3>${s.title}${more ? '（續）' : ''}</h3><table>${cg(s.w)}<tbody>${s.head.join('')}</tbody></table>`); inner.appendChild(e); tbody = e.querySelector('tbody'); count = 0; };
+    open(false);
+    s.rows.forEach((row, i) => {
+      const add1 = () => { const t = document.createElement('tbody'); t.innerHTML = row; const rows = [...t.children]; rows.forEach(r => tbody.appendChild(r)); return rows; };
+      let added = add1();
+      if (over() && (count || inner.children.length > 1)) {
+        added.forEach(r => r.remove()); if (!count) e.remove();
+        page(); open(i > 0); added = add1();
+      }
+      count++;
+      if (over()) e.style.zoom = (body.clientHeight - 6) / e.offsetHeight;
+    });
+  };
+  page('p1');
+  block(`<div class="title">${d.meet.getFullYear()}年${pad(d.meet.getMonth() + 1)}月 ${esc(branch)} 週會報告（週會日 ${slash(d.meet)}）</div>` + sec1());
+  block(sec2());
+  page();
+  block(sec3a()); block(IMG_LAST()); block(kpi()); block(follow()); split(RES());
+  block(plan1()); block(IMG_NEXT()); split(PLAN()); split(TEA());
+  const all = $$('#print .sheet');
+  all.forEach((s, i) => s.insertAdjacentHTML('beforeend', `<div class="pageno">${esc(branch)}｜週會日 ${slash(d.meet)}｜${i + 1}/${all.length}</div>`));
+  P = false;
+}
+async function preparePrint() {
+  await show('pv');
+  await Promise.all($$('#print img').map(i => i.decode().catch(() => {})));
+  paginate();   // 圖片載入後再排一次，高度才正確
+  await Promise.all($$('#print img').map(i => i.decode().catch(() => {})));
+}
+async function download() {
+  try {
+    await flush(); await preparePrint();
+    if (!window.html2canvas || !window.jspdf) { window.print(); return; }
+    status('PDF 產生中…');
+    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), sheets = $$('#print .sheet');
+    for (let i = 0; i < sheets.length; i++) {
+      const c = await window.html2canvas(sheets[i], { scale: 2.5, backgroundColor: '#fff', useCORS: true });
+      if (i) pdf.addPage();
+      pdf.addImage(c.toDataURL('image/jpeg', .92), 'JPEG', 0, 0, 210, 297);
+    }
+    pdf.save(`${iso(dates().meet)}_${$('#branch').value}_週報.pdf`);
+    status('PDF 已下載');
+  } catch (e) { fail(e); }
+}
+
+/* ---------- 週報讀寫 ---------- */
+async function flush() {
+  clearTimeout(timer);
+  if (!rid || !Object.keys(pending).length) return;
+  const id = rid, data = pending, [branch, meet] = id.split('_');
+  pending = {};
+  try { await store.set('reports/' + id, { branch, meet, updated: Date.now(), by: user.username, S: data }, true); fresh = false; status('已儲存'); }
+  catch (e) { if (id === rid) pending = { ...data, ...pending }; fail(e); }
+}
+function change(k, v) {
+  S[k] = v;
+  if (fresh) pending = { ...S }; else pending[k] = v;   // 第一次存檔要連同自動帶入的內容
+  clearTimeout(timer); timer = setTimeout(flush, 700);
+}
+async function load() {
+  await flush();
+  const my = ++seq, branch = $('#branch').value, meet = $('#meet').value, id = `${branch}_${meet}`;
+  unwatch(); rid = ''; pending = {};
+  status('讀取中…');
+  const d = dates(meet), prevId = `${branch}_${iso(add(d.meet, -7))}`;
+  const [c, a, b, rep, prev, i1, i2] = await Promise.all([
+    store.get('branches/' + branch), store.get(`daily/${branch}_${d.y - 1}`), store.get(`daily/${branch}_${d.y}`),
+    store.get('reports/' + id), store.get('reports/' + prevId),
+    store.get(`reports/${id}/images/last`), store.get(`reports/${id}/images/next`)]);
+  if (my !== seq) return;
+  cfg = c || {}; daily = { [d.y - 1]: a, [d.y]: b };
+  S = (rep && rep.S) || {}; prevS = (prev && prev.S) || {}; IMG = { last: i1 && i1.data, next: i2 && i2.data };
+  fresh = !rep;
+  if (fresh) {   // 上週內容自動帶入
+    if (has(prevS.wa)) S.lg = prevS.wa;
+    if (has(prevS.p1) || has(prevS.p2)) S.p1 = String(num(prevS.p1) + num(prevS.p2) - num(prevS.p3));
+    if (prev && dates(prev.meet).m === d.m) Object.keys(prevS).filter(k => /^t(\d+_\d|eaN)/.test(k)).forEach(k => S[k] = prevS[k]);
+  }
+  rid = id;
+  unwatch = store.watch('reports/' + id, data => {
+    if (rid !== id || !data.S) return;
+    const inc = { ...data.S, ...pending };
+    if (Object.keys(inc).every(k => inc[k] === S[k])) return;
+    Object.assign(S, inc); fresh = false;
+    if (!document.activeElement || !document.activeElement.dataset.k) rerender();
+  });
+  status('');
+}
+async function show(v) {
+  view = v;
+  $$('header [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  $('#edit').hidden = v !== 'edit'; $('#print').hidden = v !== 'pv'; $('#admin').hidden = v !== 'admin';
+  if (v === 'edit') renderEdit();
+  if (v === 'pv') paginate();
+  if (v === 'admin') await window.Admin.render();
+}
+
+/* ---------- 圖片壓縮（單筆需小於 1MB） ---------- */
+function compress(file) {
+  return new Promise((ok, no) => {
+    const im = new Image();
+    im.onload = () => {
+      let w = Math.min(1600, im.width), q = .9, out;
+      do {
+        const c = document.createElement('canvas'); c.width = w; c.height = Math.round(im.height * w / im.width);
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+        out = c.toDataURL('image/jpeg', q); q -= .08; if (q < .6) { q = .85; w = Math.round(w * .8); }
+      } while (out.length > 700000);
+      URL.revokeObjectURL(im.src); ok(out);
+    };
+    im.onerror = () => no(new Error('無法讀取這張圖片，請改用 PNG 或 JPG'));
+    im.src = URL.createObjectURL(file);
+  });
+}
+
+/* ---------- 事件 ---------- */
+$('#edit').addEventListener('input', e => { const k = e.target.dataset.k; if (!k) return; if (e.target.tagName === 'TEXTAREA') grow(e.target); change(k, e.target.value); });
+$('#edit').addEventListener('change', async e => {
+  const k = e.target.dataset.img;
+  if (!k) { setTimeout(rerender, 0); return; }
+  const file = e.target.files[0], id = rid; if (!file) return;
+  try {
+    status('圖片處理中…');
+    const data = await compress(file);
+    await store.set(`reports/${id}/images/${k}`, { data });
+    if (id === rid) { IMG[k] = data; if (fresh) { pending = { ...S }; await flush(); } rerender(); }
+    status('圖片已上傳');
+  } catch (err) { fail(err); }
+});
+$('#edit').addEventListener('click', e => { if (e.target.id === 'addTea') { change('teaN', String(teaCount() + 1)); rerender(); } });
+['dragover', 'drop'].forEach(t => $('#edit').addEventListener(t, e => {
+  const l = e.target.closest('.drop'); if (!l) return; e.preventDefault();
+  if (t === 'drop') { const i = l.querySelector('input'); i.files = e.dataTransfer.files; i.dispatchEvent(new Event('change', { bubbles: true })); }
+}));
+$$('header [data-view]').forEach(b => b.onclick = async () => { try { await flush(); if (b.dataset.view !== 'admin') await load(); await show(b.dataset.view); } catch (e) { fail(e); } });
+$('#pdf').onclick = download;
+const switchReport = async () => {
+  const v = $('#meet').value; if (!v) return;
+  $('#meet').value = iso(monday(new Date(v + 'T00:00')));
+  try { await load(); await show(view === 'admin' ? 'edit' : view); } catch (e) { fail(e); }
+};
+$('#branch').onchange = $('#meet').onchange = switchReport;
+$('#logout').onclick = async () => { await flush(); await store.logout(); location.reload(); };
+$('#loginForm').onsubmit = async e => {
+  e.preventDefault(); status('登入中…');
+  try { await store.login($('#user').value.trim(), $('#pass').value); $('#pass').value = ''; status(''); } catch (err) { fail(err); }
+};
+addEventListener('beforeunload', e => { if (Object.keys(pending).length) { flush(); e.preventDefault(); e.returnValue = ''; } });
+
+window.App = { BRANCHES, CATS, YEARS, store, status, fail, esc, num, has, f, pad, yearTarget, get user() { return user; } };
+
+/* ---------- 啟動 ---------- */
+(async () => {
+  try {
+    await store.init();
+    $('#loginHint').textContent = store.demo ? '單機試用模式：資料只存在這台瀏覽器。管理者帳號 admin，預設密碼 8888。' : '';
+    store.onUser(async u => {
+      user = u;
+      $('#login').hidden = !!u; $('#tools').hidden = !u;
+      if (!u) { $('#edit').hidden = $('#print').hidden = $('#admin').hidden = true; return; }
+      try {
+        const list = u.role === 'admin' ? BRANCHES : [u.branch];
+        $('#branch').innerHTML = list.map(b => `<option>${esc(b)}</option>`).join('');
+        $('#branch').disabled = list.length === 1;
+        $('#adminBtn').hidden = u.role !== 'admin';
+        $('#who').textContent = u.name;
+        const today = new Date(); $('#meet').value = iso(monday(add(today, 6)));   // 今天是週一取今天，否則取下週一
+        await load(); await show('edit');
+      } catch (e) { fail(e); }
+    });
+  } catch (e) { fail(new Error('系統啟動失敗：' + e.message)); }
+})();
+})();
