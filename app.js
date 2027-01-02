@@ -139,9 +139,9 @@ function sec2() {
 }
 
 /* ---------- 共用：圖片 ---------- */
-function shot(k, title, max) {
+function shot(k, title) {
   const src = IMG[k];
-  if (P) return `<h3>${title}</h3>` + (src ? `<img class="shot" src="${src}" style="max-height:${max}mm">` : '<div class="none">尚未上傳圖片</div>');
+  if (P) return `<h3>${title}</h3>` + (src ? `<img class="shot" src="${src}">` : '<div class="none">尚未上傳圖片</div>');
   return `<h3>${title} <a class="tool" href="${TOOL}" target="_blank" rel="noopener">開啟預約分析工具 ↗</a></h3>` +
     `<p class="muted hint">請下載預約表上傳至連結後，儲存對應週次的圖片上傳。${k === 'next' ? '下週預估只需整張上傳，系統會自動保留上方整間店狀況。' : ''}</p><div class="pic"><label class="drop">點此或拖曳上傳圖片<input type="file" accept="image/*" data-img="${k}" hidden>${src ? `<img src="${src}">` : ''}</label>${src ? `<button type="button" class="delimg" data-del="${k}" title="刪除圖片" aria-label="刪除圖片">✕</button>` : ''}</div>`;
 }
@@ -215,8 +215,8 @@ function teaEdit() {
 
 /* ---------- 填寫畫面 ---------- */
 const splitHtml = s => `<h3>${s.title}</h3>` + tb(s.w, s.head.join('') + s.rows.join(''));
-const IMG_LAST = () => shot('last', `2. 上週預約人數（${dates().last}）`, 170);
-const IMG_NEXT = () => shot('next', `2. 顧客人數預估（${dates().next}）`, 75);
+const IMG_LAST = () => shot('last', `2. 上週預約人數（${dates().last}）`);
+const IMG_NEXT = () => shot('next', `2. 顧客人數預估（${dates().next}）`);
 function renderEdit() {
   P = false;
   $('#edit').innerHTML = [sec1(), sec2(), sec3a() + IMG_LAST() + kpi() + follow() + splitHtml(RES()), plan1() + IMG_NEXT() + splitHtml(PLAN()) + teaEdit()]
@@ -247,6 +247,16 @@ function paginate() {
     if (inner.children.length > 1) { e.remove(); page(); inner.appendChild(e); }
     if (over()) e.style.zoom = (body.clientHeight - 6) / e.offsetHeight;
   };
+  // 預約表圖片：放到整頁寬；太高才縮到該頁剩餘高度（剩餘不到 minMm 就換頁）
+  const photo = (html, minMm, maxMm) => {
+    const e = el(html), img = e.querySelector('img'), mm = 96 / 25.4;
+    if (!img) return block(html);
+    const room = () => body.clientHeight - (inner.offsetHeight - img.offsetHeight) - 4;
+    inner.appendChild(e);
+    if (room() < minMm * mm && inner.children.length > 1) { e.remove(); page(); inner.appendChild(e); }
+    const limit = Math.min(room(), maxMm * mm);
+    if (img.offsetHeight > limit) img.style.width = (img.offsetWidth * limit / img.offsetHeight) + 'px';
+  };
   const split = s => {
     let e, tbody, count;
     const open = more => { e = el(`<h3>${s.title}${more ? '（續）' : ''}</h3><table>${cg(s.w)}<tbody>${s.head.join('')}</tbody></table>`); inner.appendChild(e); tbody = e.querySelector('tbody'); count = 0; };
@@ -266,8 +276,8 @@ function paginate() {
   block(`<div class="title">${d.meet.getFullYear()}年${pad(d.meet.getMonth() + 1)}月 ${esc(branch)} 週會報告（週會日 ${slash(d.meet)}）</div>` + sec1());
   block(sec2());
   page();
-  block(sec3a()); block(IMG_LAST()); block(kpi()); block(follow()); split(RES());
-  block(plan1()); block(IMG_NEXT()); split(PLAN()); split(TEA());
+  block(sec3a()); photo(IMG_LAST(), 200, 262); block(kpi()); block(follow()); split(RES());
+  block(plan1()); photo(IMG_NEXT(), 60, 130); split(PLAN()); split(TEA());
   const all = $$('#print .sheet');
   all.forEach((s, i) => s.insertAdjacentHTML('beforeend', `<div class="pageno">${esc(branch)}｜週會日 ${slash(d.meet)}｜${i + 1}/${all.length}</div>`));
   P = false;
@@ -412,7 +422,7 @@ function cropTop(file) {
       const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0);
       URL.revokeObjectURL(im.src);
       const x0 = Math.floor(w * .01), span = Math.ceil(w * .98), gap = Math.max(4, Math.round(w * .005));
-      const blank = y => { const p = x.getImageData(x0, y, span, 1).data; for (let i = 0; i < p.length; i += 4) if (p[i] < 248 || p[i + 1] < 248 || p[i + 2] < 248) return false; return true; };
+      const blank = y => { const p = x.getImageData(x0, y, span, 1).data; for (let i = 0; i < p.length; i += 4) if (p[i] < 252 || p[i + 1] < 252 || p[i + 2] < 252) return false; return true; };
       let start = -1, empty = 0, cut = 0;
       for (let y = 0; y < h && !cut; y++) {
         if (!blank(y)) { if (start < 0) start = y; empty = 0; continue; }
