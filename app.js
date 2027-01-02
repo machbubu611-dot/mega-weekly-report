@@ -116,8 +116,8 @@ function sec2() {
   const a = n('ma'), g = mt == null ? null : mt - a, same = actual(y - 1, m);
   const cmp = same != null && has(S.ma), od = openDays();
   let h = `<h2>二、本月目標進度（${y}年${m}月 整月數字）${P ? '' : '<span class="h2note">當本週有跨月時，先填寫上個月完整月份數據資料。</span>'}</h2><h3>1. 本月進度</h3>` + tb(null,
-    H(['本月目標', '本月業績累計', '本月目標缺口', '倒數營業天數', '每日進度', '本月同期業績', '本月同期成長％', '本月同期差額']) +
-    `<tr>${A(mt == null ? '未設定' : f(mt))}${I('ma')}${gap(g)}${A(od.over ? '0<span class="cap">本月已結束</span>' : od.c)}${A(g != null && od.c ? f(Math.max(g, 0) / od.c) : '—')}${A(same == null ? '—' : f(same))}` +
+    H(P ? ['本月目標', '本月業績<br>累計', '本月<br>達成率', '本月目標<br>缺口', '倒數<br>營業天數', '每日進度', '本月同期<br>業績', '本月同期<br>成長％', '本月同期<br>差額'] : ['本月目標', '本月業績累計', '本月達成率', '本月目標缺口', '倒數營業天數', '每日進度', '本月同期業績', '本月同期成長％', '本月同期差額']) +
+    `<tr>${A(mt == null ? '未設定' : f(mt))}${I('ma')}${A(mt && has(S.ma) ? pc(a / mt) : '—', mt && has(S.ma) ? (a < mt ? 'red' : 'green') : '')}${gap(g)}${A(od.over ? '0<span class="cap">本月已結束</span>' : od.c)}${A(g != null && od.c ? f(Math.max(g, 0) / od.c) : '—')}${A(same == null ? '—' : f(same))}` +
     `${A(cmp && same ? pc(a / same - 1) : '—', cmp && a < same ? 'red' : 'green')}${A(cmp ? f(a - same) : '—', cmp && a < same ? 'red' : 'green')}</tr>`);
   const tot = CATS.reduce((s, _, i) => s + n('c' + i), 0);
   const part = (from, to, fn) => { let s = 0; for (let i = from; i <= to; i++) s += fn(i); return s; };
